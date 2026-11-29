@@ -44,6 +44,7 @@ import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Area
 import app.flickpanel.ha.Entity
+import app.flickpanel.updates.PanelRelease
 import kotlinx.coroutines.launch
 
 private data class RoomTileTarget(val entity: String, val label: String)
@@ -58,15 +59,22 @@ private sealed class SetupDestination(val title: String, val allowsSaving: Boole
 }
 
 @Composable
-internal fun EditPanel(state: PanelUi, model: PanelViewModel, backup: (PanelBackupAction) -> Unit) {
+internal fun EditPanel(
+    state: PanelUi, model: PanelViewModel, backup: (PanelBackupAction) -> Unit,
+    openInstallPermission: (PanelRelease) -> Unit,
+) {
     val restorePreview by model.restorePreview.collectAsStateWithLifecycle()
     val draft by remember(state.config) { derivedStateOf { model.setupDraft.value ?: state.config } }
     var section by rememberSaveable {
-        mutableStateOf(if (state.connectionEditor) SetupSection.PANEL else SetupSection.FAVOURITES)
+        mutableStateOf(if (state.connectionEditor || state.reopeningUpdates) SetupSection.PANEL else SetupSection.FAVOURITES)
     }
     var destinations by remember {
         mutableStateOf<List<SetupDestination>>(
-            if (state.connectionEditor) listOf(SetupDestination.Panel(PanelPage.HOME_ASSISTANT)) else emptyList(),
+            when {
+                state.connectionEditor -> listOf(SetupDestination.Panel(PanelPage.HOME_ASSISTANT))
+                state.reopeningUpdates -> listOf(SetupDestination.Panel(PanelPage.UPDATES))
+                else -> emptyList()
+            },
         )
     }
     var previewingFavourites by rememberSaveable { mutableStateOf(false) }
@@ -304,6 +312,7 @@ internal fun EditPanel(state: PanelUi, model: PanelViewModel, backup: (PanelBack
                                 if (action == PanelBackupAction.BACK_UP && dirty) confirmingExport = true
                                 else model.beginBackup(action, openFilePicker = backup)
                             },
+                            updates = { PanelUpdates(dirty, model.resumedUpdate, openInstallPermission) },
                         )
                     }
                 }

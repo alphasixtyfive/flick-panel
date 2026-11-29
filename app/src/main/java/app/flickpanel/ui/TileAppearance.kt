@@ -112,7 +112,7 @@ internal fun TileIconBadge(
     icon: ImageVector, surface: Color, tint: Color, size: Dp = tileIconSize, description: String? = null,
 ) {
     TileIconBadge(surface, tint, size) { ink ->
-        Icon(icon, description, Modifier.size((size * .75f).coerceAtMost(24.dp)), tint = ink)
+        Icon(icon, description, Modifier.size(size * .7f), tint = ink)
     }
 }
 
@@ -139,7 +139,8 @@ internal fun AccentedTileTitle(
         return
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TileIconBadge(symbol, surface, tileAccentColour(accent, surface, filledSurface = filledSurface), size = 24.dp)
+        TileIconBadge(symbol, surface, tileAccentColour(accent, surface, filledSurface = filledSurface),
+            size = tileHeadingIconSize)
         TileTitle(label, Modifier.weight(1f), maxLines = maxLines)
     }
 }

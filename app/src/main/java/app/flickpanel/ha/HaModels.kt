@@ -202,6 +202,10 @@ internal enum class MediaTransport(val bit: Long, val service: String) {
 internal const val MEDIA_SEEK = 2L
 internal const val MEDIA_VOLUME_SET = 4L
 internal const val MEDIA_VOLUME_MUTE = 8L
+private const val MEDIA_TURN_ON = 128L
+
+internal val Entity.canTurnOnMedia: Boolean
+    get() = domain == "media_player" && state == "off" && mediaFeatures.hasMediaFeature(MEDIA_TURN_ON)
 
 internal fun Long.hasMediaFeature(bit: Long) = this and bit != 0L
 internal fun Long.canBrowseMusic() = hasMediaFeature(131_072L) && hasMediaFeature(512L)

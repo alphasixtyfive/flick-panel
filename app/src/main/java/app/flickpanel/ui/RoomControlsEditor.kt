@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -49,6 +50,7 @@ import app.flickpanel.config.PanelConfig
 import app.flickpanel.config.RoomTilePreference
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
+import app.flickpanel.config.roomTileLimit
 import app.flickpanel.ha.Area
 import app.flickpanel.tileName
 import java.util.Collections
@@ -60,17 +62,24 @@ internal fun RoomControlsEditor(
     update: (List<RoomTilePreference>) -> Unit, reset: () -> Unit, onInput: () -> Unit,
 ) {
     val controls = remember(room, draft, state.catalogue) { RoomLayout(draft, state.catalogue).controls(room) }
-    val preferences = remember(controls) { controls.map { it.preference } }
+    val saved = draft.roomTiles[room.id].orEmpty()
+    val preferences = remember(controls, saved) {
+        val savedIds = saved.mapTo(hashSetOf(), RoomTilePreference::entity)
+        controls.map { it.preference }.filter { !it.hidden || it.entity in savedIds }
+    }
     val scroll = rememberLazyListState()
-    fun edit(preference: RoomTilePreference) {
-        update(preferences.map { if (it.entity == preference.entity) preference else it })
+    fun edit(vararg changes: RoomTilePreference) {
+        val replacements = changes.associateBy(RoomTilePreference::entity)
+        val existing = preferences.map { replacements[it.entity] ?: it }
+        val ids = existing.mapTo(hashSetOf(), RoomTilePreference::entity)
+        update(existing + changes.filterNot { it.entity in ids })
     }
     if (selectedTile != null) {
         val control = controls.firstOrNull { it.preference.entity == selectedTile }
         val tile = control?.tile
         if (control != null && tile != null) {
             RoomTileSettings(tile, room.tileName(state.entityName(tile.entity)), control.preference, control.canDim,
-                onInput, ::edit)
+                onInput) { edit(it) }
         } else {
             EmptyState("This tile is unavailable", null)
         }
@@ -81,6 +90,9 @@ internal fun RoomControlsEditor(
     }
     val custom = room.id in draft.roomTiles
     var search by rememberSaveable(room.id) { mutableStateOf("") }
+    var replaceId by rememberSaveable(room.id) { mutableStateOf<String?>(null) }
+    val full = visible.size >= roomTileLimit
+    val replacement = hidden.firstOrNull { it.preference.entity == replaceId }
     val matching = remember(hidden, search, state.catalogue) {
         val term = search.trim()
         hidden.filter { control ->
@@ -96,35 +108,37 @@ internal fun RoomControlsEditor(
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                RoomEditorHeading("Shown in room")
-                if (custom) TextButton(onClick = reset) { Text("Use automatic layout") }
+        if (hidden.isNotEmpty()) item {
+            SetupSearchField(search, { onInput(); search = it }, "Find a hidden control", Modifier.fillMaxWidth())
+        }
+        if (search.isBlank()) {
+            item {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    RoomEditorHeading("Shown in room · ${visible.size}/$roomTileLimit")
+                    if (custom) TextButton(onClick = reset) { Text("Use automatic layout") }
+                }
             }
-        }
-        if (visible.isEmpty()) item {
-            Text("No controls shown", Modifier.padding(start = 16.dp, bottom = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        itemsIndexed(visible, key = { _, control -> control.preference.entity }) { index, control ->
-            val tile = checkNotNull(control.tile)
-            val settings = control.preference
-            val label = tile.label ?: room.tileName(state.entityName(tile.entity))
-            val format = if (tile.kind == TileKind.SLIDER) "Dimmer" else tile.kind.label
-            val size = if (settings.wideOnTablet) "Wide" else "Standard"
-            RoomControlRow(label, "$format · $size", edit = { openTile(tile) }) {
-                if (visible.size > 1) ReorderGrip(label, before = index > 0, after = index < visible.lastIndex) { delta ->
-                    val other = visible.getOrNull(index + delta)?.preference ?: return@ReorderGrip
-                    val next = preferences.toMutableList()
-                    Collections.swap(next, next.indexOf(settings), next.indexOf(other))
-                    update(next)
+            if (visible.isEmpty()) item {
+                Text("No controls shown", Modifier.padding(start = 16.dp, bottom = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(visible, key = { _, control -> control.preference.entity }) { index, control ->
+                val tile = checkNotNull(control.tile)
+                val settings = control.preference
+                val label = tile.label ?: room.tileName(state.entityName(tile.entity))
+                val format = if (tile.kind == TileKind.SLIDER) "Dimmer" else tile.kind.label
+                val size = if (settings.wideOnTablet) "Wide" else "Standard"
+                RoomControlRow(label, "$format · $size", edit = { openTile(tile) }) {
+                    if (visible.size > 1) ReorderGrip(label, before = index > 0, after = index < visible.lastIndex) { delta ->
+                        val other = visible.getOrNull(index + delta)?.preference ?: return@ReorderGrip
+                        val next = preferences.toMutableList()
+                        Collections.swap(next, next.indexOf(settings), next.indexOf(other))
+                        update(next)
+                    }
                 }
             }
         }
         if (hidden.isNotEmpty()) item { RoomEditorHeading("Hidden controls", Modifier.padding(top = 6.dp)) }
-        if (hidden.size >= 6 || search.isNotBlank()) item {
-            SetupSearchField(search, { onInput(); search = it }, "Find a hidden control", Modifier.fillMaxWidth())
-        }
         if (hidden.isNotEmpty() && matching.isEmpty()) item {
             Text("No matching controls", Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -133,11 +147,40 @@ internal fun RoomControlsEditor(
             val tile = checkNotNull(control.tile)
             val label = tile.label ?: room.tileName(state.entityName(tile.entity))
             RoomControlRow(label, tile.kind.label) {
-                IconButton(onClick = { edit(control.preference.copy(hidden = false)) }) {
-                    Icon(Icons.Rounded.Visibility, "Show $label")
+                if (full) {
+                    TextButton(onClick = { onInput(); replaceId = tile.entity }) { Text("Replace") }
+                } else {
+                    IconButton(onClick = { edit(control.preference.copy(hidden = false)) }) {
+                        Icon(Icons.Rounded.Visibility, "Show $label")
+                    }
                 }
             }
         }
+    }
+    if (replacement != null) {
+        val newTile = checkNotNull(replacement.tile)
+        val name = newTile.label ?: room.tileName(state.entityName(newTile.entity))
+        AlertDialog(
+            onDismissRequest = { replaceId = null },
+            title = { Text("Make room for $name") },
+            text = {
+                LazyColumn {
+                    items(visible, key = { it.preference.entity }) { old ->
+                        val oldTile = checkNotNull(old.tile)
+                        val oldName = oldTile.label ?: room.tileName(state.entityName(oldTile.entity))
+                        TextButton(onClick = {
+                            val next = replacement.preference.copy(hidden = false)
+                            val hiddenOld = old.preference.copy(hidden = true)
+                            update(preferences.filterNot { it.entity == next.entity }.flatMap {
+                                if (it.entity == hiddenOld.entity) listOf(next, hiddenOld) else listOf(it)
+                            })
+                            replaceId = null
+                        }) { Text("Replace $oldName") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { replaceId = null }) { Text("Cancel") } },
+        )
     }
 }
 

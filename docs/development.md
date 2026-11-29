@@ -8,6 +8,8 @@ Use JDK 17 or later and Android SDK 35. The app supports Android 9 and later.
 
 Run `gradlew.bat` on Windows. `:app:assemblePilot` builds an optimized, development-signed APK for local testing. The outputs are under `app/build/outputs/apk`.
 
+Run `./gradlew :app:panelSmokeDebugAndroidTest` on a host with Android emulator acceleration to check tile layout and controls. For a connected Android device, use `./gradlew :app:connectedDebugAndroidTest`. Use a development-signed installation for these checks. The layout tests use sample entities and callbacks, so they can check scene and gate controls without operating real devices.
+
 ## Where the code lives
 
 - `ha` handles Home Assistant WebSocket messages, entity capabilities, and service calls.

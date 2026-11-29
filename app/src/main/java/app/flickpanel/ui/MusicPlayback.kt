@@ -23,6 +23,7 @@ import app.flickpanel.ha.MEDIA_VOLUME_MUTE
 import app.flickpanel.ha.MEDIA_VOLUME_SET
 import app.flickpanel.ha.MediaTransport
 import app.flickpanel.ha.canBrowseMusic
+import app.flickpanel.ha.canTurnOnMedia
 import app.flickpanel.ha.hasMediaFeature
 import app.flickpanel.ha.text
 
@@ -31,7 +32,7 @@ internal enum class PlaybackStatus(val label: String) {
 }
 
 internal data class MusicPlayback(
-    val speaker: String, val entity: Entity?, val available: Boolean, val pending: Boolean = false,
+    val speaker: String, val entity: Entity?, val available: Boolean, val pendingLabel: String? = null,
 ) {
     val status = when (entity?.state?.takeIf { available }) {
         "playing" -> PlaybackStatus.PLAYING
@@ -49,9 +50,18 @@ internal data class MusicPlayback(
         available -> "Nothing playing"
         else -> "Player unavailable"
     }
+    val tileDetail: String
+        get() {
+            pendingLabel?.let { return it }
+            val state = status ?: return title
+            val track = trackTitle ?: return state.label
+            return if (state == PlaybackStatus.PLAYING) track else "${state.label} · $track"
+        }
     val artist get() = current?.attributes?.let { it.text("media_artist") ?: it.text("media_album_name") }
     val features get() = entity?.mediaFeatures ?: 0L
+    val pending get() = pendingLabel != null
     val ready get() = available && !pending
+    val canTurnOn get() = available && entity?.canTurnOnMedia == true
     val action get() = if (current?.playingMedia == true) MediaTransport.PAUSE else MediaTransport.PLAY
     val canPlayPause get() = features.hasMediaFeature(action.bit)
     val canBrowse get() = features.canBrowseMusic()

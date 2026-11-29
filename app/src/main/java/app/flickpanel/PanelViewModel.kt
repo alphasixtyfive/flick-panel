@@ -5,11 +5,13 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.flickpanel.config.PanelConfig
 import app.flickpanel.config.PanelBackup
@@ -25,6 +27,7 @@ import app.flickpanel.ha.CameraStream
 import app.flickpanel.ha.CoverAction
 import app.flickpanel.ha.Entity
 import app.flickpanel.ha.HaClient
+import app.flickpanel.ha.HaConnectionState
 import app.flickpanel.ha.HaCredentials
 import app.flickpanel.ha.HaProblem
 import app.flickpanel.ha.LightColour
@@ -56,13 +59,13 @@ import app.flickpanel.ha.gateToggleAction
 import app.flickpanel.ha.fanPowerService
 import app.flickpanel.ha.fanSpeed
 import app.flickpanel.ha.fanSpeedTarget
+import app.flickpanel.ha.canTurnOnMedia
 import app.flickpanel.ha.hasMediaFeature
 import app.flickpanel.ha.playbackProgress
 import app.flickpanel.ha.supportsColour
+import app.flickpanel.updates.PanelRelease
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -74,16 +77,25 @@ import kotlin.math.abs
 
 private const val setupIdleMillis = 5 * 60_000L
 
-internal class PanelViewModel(application: Application) : AndroidViewModel(application) {
+internal class PanelViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val store = PanelStore(application)
     private val _ui = MutableStateFlow(PanelUi())
     val ui = _ui.asStateFlow()
     val agenda = PanelAgenda(viewModelScope)
-    private var client: HaClient? = null
-    private var connectionJob: Job? = null
-    private var remoteJob: Job? = null
-    private var telemetryJob: Job? = null
-    private var catalogueJob: Job? = null
+    private val session = PanelHaSession<HaClient>(
+        viewModelScope, ::updateConnection,
+        onRemoteState = { status -> _ui.update { it.copy(remoteState = status) } },
+        onRemoteCommand = ::applyRemoteCommand,
+        onCatalogue = { catalogue ->
+            _ui.update { it.copy(layout = it.layout.copy(catalogue = catalogue)) }
+            updateSelection()
+        },
+        onCatalogueLoading = { loading -> _ui.update { it.copy(loadingCatalogue = loading) } },
+        reportFailure = ::reportFailure,
+        publishTelemetry = { active, id -> publishPanelTelemetry(application, active, id, _ui) },
+    )
+    private val client get() = session.client
+    private val foreground get() = session.foreground
     private val dashboardIdle = InactivityTimer(viewModelScope, SystemClock::elapsedRealtime) {
         if (foreground) showIdleScreen()
     }
@@ -94,20 +106,29 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
     val setupDraft: State<PanelConfig?> = _setupDraft
     private val _restorePreview = MutableStateFlow<PanelConfig?>(null)
     val restorePreview = _restorePreview.asStateFlow()
-    private val commands = DeviceCommandQueue(viewModelScope, _ui, { client.takeIf { foreground } }, ::reportFailure)
-    private val graphTimes = mutableMapOf<String, Long>()
-    private val graphRequests = mutableSetOf<String>()
+    private val commands = DeviceCommandQueue(
+        viewModelScope, { session.onlineClient },
+        onPending = { pending ->
+            _ui.update { it.copy(pending = pending) }
+            updateLiveSelection()
+        },
+        onResult = { result -> (result.exceptionOrNull() as? Exception)?.let(::reportFailure) },
+    )
+    private val trends = PanelTrends(viewModelScope, SystemClock::elapsedRealtime, { session.onlineClient }) { graphs ->
+        _ui.update { it.copy(graphs = graphs) }
+    }
     private val lowImageMemory = application.getSystemService(ActivityManager::class.java)
         ?.let { it.isLowRamDevice || it.memoryClass <= 128 } == true
     private var images = PanelImages(viewModelScope, lowImageMemory)
     private data class MusicFolder(val player: String, val type: String?, val id: String?)
     private data class MusicPage(val choices: List<MediaChoice>, val fetchedAt: Long)
     private val musicPages = LruCache<MusicFolder, MusicPage>(16)
-    private var foreground = false
     private var roomControlsRequested = false
     private var securityEpoch = 0
     private var unlockConnection = false
     private var pendingBackup: Pair<PanelBackupAction, PanelConfig>? = null
+    var resumedUpdate: PanelRelease? = null
+        private set
 
     init {
         viewModelScope.launch {
@@ -123,21 +144,22 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
             }
             _ui.update { it.copy(loading = false) }
             touch()
+            offerUpdateUnlock()
         }
     }
 
     fun visible(value: Boolean) {
         if (foreground == value) return
-        foreground = value
         if (value) {
             updateLiveSelection()
-            client?.start()
+            session.visible(true)
             touch()
+            offerUpdateUnlock()
         } else {
+            session.visible(false)
             cancelIdle()
-            cancelCatalogueLoad()
             commands.cancel()
-            client?.stop()
+            trends.pause()
             agenda.pause()
             relock()
             _ui.update { it.copy(viewer = null, screenBlank = false) }
@@ -215,6 +237,7 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
 
     fun cancelUnlock() {
         _restorePreview.value = null
+        savedState.remove<Bundle>(pendingUpdateKey)
         relock()
     }
 
@@ -222,7 +245,8 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
         securityEpoch++
         unlockConnection = false
         setupIdle.cancel()
-        _ui.update { it.copy(unlocking = false, editor = false, connectionEditor = false, error = null) }
+        resumedUpdate = null
+        _ui.update { it.copy(unlocking = false, editor = false, connectionEditor = false, reopeningUpdates = false, error = null) }
         touch()
     }
 
@@ -240,9 +264,32 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
 
     private fun openEditor(connection: Boolean = false) {
         unlockConnection = false
-        _ui.update { it.copy(unlocking = false, editor = true, connectionEditor = connection, error = null) }
+        resumedUpdate = savedState.remove<Bundle>(pendingUpdateKey)?.pendingPanelRelease()?.takeUnless { connection }
+        _ui.update { it.copy(
+            unlocking = false, editor = true, connectionEditor = connection,
+            reopeningUpdates = resumedUpdate != null, error = null,
+        ) }
         touch()
         if (_ui.value.catalogue.entries.isEmpty()) loadCatalogue()
+    }
+
+    fun openInstallPermission(release: PanelRelease, launch: () -> Unit) {
+        savedState[pendingUpdateKey] = release.toPendingUpdate()
+        try {
+            launch()
+        } catch (failure: Exception) {
+            savedState.remove<Bundle>(pendingUpdateKey)
+            throw failure
+        }
+    }
+
+    fun installPermissionReturned() {
+        if (_ui.value.editor) savedState.remove<Bundle>(pendingUpdateKey)
+        else offerUpdateUnlock()
+    }
+
+    private fun offerUpdateUnlock() {
+        if (foreground && savedState.contains(pendingUpdateKey)) showUnlock()
     }
 
     fun changeConnection() {
@@ -269,7 +316,7 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
             ))
             withContext(Dispatchers.IO) { store.saveRemote(SavedRemote(id, label)) }
             _ui.update { it.copy(remoteName = label, remoteState = PanelRemoteState.CONNECTING) }
-            bindRemote(active, id)
+            if (client === active) session.setWebhook(id)
         }
     }
 
@@ -282,7 +329,7 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
                 remoteName = null, remoteState = PanelRemoteState.DISABLED,
                 brightnessPercent = null, keepAwakeOverride = null,
             ) }
-            client?.let { bindRemote(it, null) }
+            session.setWebhook(null)
         }
     }
 
@@ -565,6 +612,14 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun turnOnMusic(id: String) {
+        val current = _ui.value
+        if (current.musicOpen != id) return
+        val entity = current.entities[id]?.takeIf { it.canTurnOnMedia } ?: return
+        commands.send(entity, "turn_on", pending = "Turning on…", confirmWithinMillis = 15_000,
+            matches = { it.available && it.state != "off" })
+    }
+
     fun mediaTransport(id: String, transport: MediaTransport) {
         val entity = _ui.value.entities[id] ?: return
         if (entity.domain != "media_player" || !entity.mediaFeatures.hasMediaFeature(transport.bit)) return
@@ -763,67 +818,14 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
         return stream
     }
 
-    suspend fun loadGraph(id: String) {
-        if (!foreground) return
-        val active = client ?: return
-        val now = SystemClock.elapsedRealtime()
-        if (graphTimes[id]?.let { now - it < 60_000 } == true || !graphRequests.add(id)) return
-        try {
-            val values = withContext(Dispatchers.Default) { active.history(id) }
-            if (client === active && _ui.value.config.favourites.any { it.kind == TileKind.TREND && it.entity == id }) {
-                graphTimes[id] = now
-                _ui.update { it.copy(graphs = it.graphs + (id to values)) }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            if (client === active) graphTimes[id] = now
-        } finally {
-            if (client === active) graphRequests.remove(id)
-        }
-    }
+    fun loadGraph(id: String, force: Boolean) = trends.refresh(id, force)
 
-    fun loadCatalogue() {
-        val active = client ?: return
-        if (!foreground || catalogueJob != null || _ui.value.link != Link.ONLINE) return
-        val request = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                safely {
-                    val output = withContext(Dispatchers.Default) { active.catalogue() }
-                    if (client === active) {
-                        _ui.update { it.copy(layout = it.layout.copy(catalogue = output)) }
-                        updateSelection()
-                    }
-                }
-            } finally {
-                if (catalogueJob === coroutineContext[Job]) {
-                    catalogueJob = null
-                    _ui.update { it.copy(loadingCatalogue = false) }
-                }
-            }
-        }
-        catalogueJob = request
-        _ui.update { it.copy(loadingCatalogue = true) }
-        request.start()
-    }
-
-    private fun cancelCatalogueLoad() {
-        val request = catalogueJob ?: return
-        catalogueJob = null
-        request.cancel()
-        _ui.update { it.copy(loadingCatalogue = false) }
-    }
+    fun loadCatalogue() = session.loadCatalogue()
 
     private fun setupClient(credentials: HaCredentials, remote: SavedRemote? = null) {
-        connectionJob?.cancel()
-        remoteJob?.cancel()
-        telemetryJob?.cancel()
-        cancelCatalogueLoad()
         commands.cancel()
         agenda.keep(emptySet())
-        client?.stop()
-        graphTimes.clear()
-        graphRequests.clear()
+        trends.keep(emptySet())
         images.close()
         val previewFolder = getApplication<Application>().cacheDir.resolve("camera-previews")
         val account = previewKey(credentials.server.toString(), credentials.token)
@@ -832,7 +834,7 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
         musicPages.evictAll()
         roomControlsRequested = _ui.value.page == Page.ROOMS
         _ui.update { it.copy(
-            entities = emptyMap(), layout = RoomLayout(it.config), graphs = emptyMap(),
+            entities = emptyMap(), layout = RoomLayout(it.config),
             link = Link.CONNECTING, serverAddress = credentials.server.toString(),
             remoteName = remote?.name,
             brightnessPercent = null,
@@ -840,43 +842,24 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
             remoteState = if (remote == null) PanelRemoteState.DISABLED else PanelRemoteState.CONNECTING,
         ) }
         val active = HaClient(credentials, viewModelScope)
-        client = active
-        bindRemote(active, remote?.webhookId)
+        session.replace(active, _ui.value.liveEntityIds(roomControlsRequested), remote?.webhookId)
         updateSelection()
-        connectionJob = viewModelScope.launch {
-            active.connectionState.collect { (link, entities) ->
-                val previous = _ui.value
-                _ui.update { it.copy(link = link, entities = entities) }
-                if (link != Link.ONLINE) return@collect
-                if (previous.link != Link.ONLINE && previous.catalogue.entries.isEmpty() &&
-                    (previous.editor || previous.page == Page.ROOMS || previous.config.roomIds?.isNotEmpty() == true)
-                ) loadCatalogue()
-                val list = previous.agendaOpen?.takeIf { it.startsWith("todo.") }
-                if (list != null && (previous.link != Link.ONLINE || previous.entities[list]?.state != entities[list]?.state)) {
-                    loadAgenda(list, force = true)
-                }
-            }
-        }
-        remoteJob = viewModelScope.launch {
-            launch {
-                active.panelRemoteState.collect { status ->
-                    if (client === active) _ui.update { it.copy(remoteState = status) }
-                }
-            }
-            active.panelCommands.collect { command ->
-                if (client === active) applyRemoteCommand(command)
-            }
-        }
-        if (foreground) active.start()
     }
 
-    private fun bindRemote(active: HaClient, webhookId: String?) {
-        telemetryJob?.cancel()
-        active.setPanelWebhook(webhookId)
-        telemetryJob = webhookId?.let { id ->
-            viewModelScope.launch {
-                publishPanelTelemetry(getApplication<Application>(), active, id, _ui)
-            }
+    private fun updateConnection(state: HaConnectionState) {
+        val (link, entities) = state
+        val previous = _ui.value
+        _ui.update { it.copy(link = link, entities = entities) }
+        if (link != Link.ONLINE) {
+            if (previous.link == Link.ONLINE) trends.pause()
+            return
+        }
+        if (previous.link != Link.ONLINE && previous.catalogue.entries.isEmpty() &&
+            (previous.editor || previous.page == Page.ROOMS || previous.config.roomIds?.isNotEmpty() == true)
+        ) loadCatalogue()
+        val list = previous.agendaOpen?.takeIf { it.startsWith("todo.") }
+        if (list != null && (previous.link != Link.ONLINE || previous.entities[list]?.state != entities[list]?.state)) {
+            loadAgenda(list, force = true)
         }
     }
 
@@ -910,10 +893,7 @@ internal class PanelViewModel(application: Application) : AndroidViewModel(appli
             if (tile.kind == TileKind.TREND) trends += tile.entity
         }
         agenda.keep(agendas)
-        graphTimes.keys.retainAll(trends)
-        if (!trends.containsAll(current.graphs.keys)) {
-            _ui.update { it.copy(graphs = it.graphs.filterKeys(trends::contains)) }
-        }
+        this.trends.keep(trends)
         updateLiveSelection()
     }
 

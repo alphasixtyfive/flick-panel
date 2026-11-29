@@ -129,10 +129,10 @@ internal fun CameraTile(
                 allowStored = state.link != Link.AUTH_REJECTED)
             if (tile.intercomStream != null || nativeTalk) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).background(viewerSurface, CircleShape),
+                    Modifier.align(Alignment.TopStart).padding(10.dp).size(36.dp).background(viewerSurface, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.MicNone, "Intercom", Modifier.size(18.dp), tint = Color.White)
+                    Icon(Icons.Rounded.MicNone, "Intercom", Modifier.size(22.dp), tint = Color.White)
                 }
             }
             TileTitle(state.label(tile), modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()

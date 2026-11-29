@@ -1,5 +1,6 @@
 package app.flickpanel.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,10 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -24,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -35,69 +41,99 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.flickpanel.TrendState
+import app.flickpanel.trendRefreshMillis
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Entity
 import app.flickpanel.ha.GraphHistory
 import app.flickpanel.ha.Link
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import java.util.Date
+
+private val initialTrend = TrendState()
 
 @Composable
 internal fun GraphTile(
-    tile: TileSpec, label: String, entity: Entity?, link: Link, history: GraphHistory?,
-    loadHistory: suspend (String) -> Unit, modifier: Modifier, compact: Boolean,
+    tile: TileSpec, label: String, entity: Entity?, link: Link, history: TrendState?,
+    loadHistory: (String, Boolean) -> Unit, modifier: Modifier, compact: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = tileAccentColour(tile.accent)
-    val icon = tile.icon?.symbol
-    val graph = history?.takeIf { it.points.isNotEmpty() }
+    val icon = tile.icon?.symbol ?: Icons.AutoMirrored.Rounded.ShowChart
+    val state = history ?: initialTrend
+    val graph = state.history?.takeIf { it.points.isNotEmpty() }
+    val online = link == Link.ONLINE
+    val message = state.message(online)
+    val retry = online && state.failed
+    val context = LocalContext.current
+    val updated = remember(graph, context) { graph?.let { DateFormat.getTimeFormat(context).format(Date(it.end)) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (link == Link.ONLINE) LaunchedEffect(tile.entity, loadHistory, lifecycle) {
+    if (online) LaunchedEffect(tile.entity, loadHistory, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
-                loadHistory(tile.entity)
-                delay(60_000)
+                loadHistory(tile.entity, false)
+                delay(trendRefreshMillis)
             }
         }
     }
     Surface(modifier, shape = panelCardShape, color = colors.surfaceContainer) {
         if (compact) {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = tileContentPadding, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxSize().padding(
+                    start = tileContentPadding, end = tileContentPadding, top = informationTileVerticalPadding, bottom = 6.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    AccentedTileTitle(label, null, tile.accent, maxLines = 1, customIcon = icon,
-                        surface = colors.surfaceContainer)
-                    GraphReading(entity)
+                Column(Modifier.weight(1f).align(Alignment.Top)) {
+                    InformationTileHeader(label, icon, colors.surfaceContainer, tile.accent)
+                    val summary = when {
+                        message == null -> displayValue(entity)
+                        entity?.available == true -> "$message · ${displayValue(entity)}"
+                        else -> message
+                    }
+                    TileStatus(summary, maxLines = 1)
                 }
-                if (graph != null) Sparkline(graph, accent, Modifier.weight(.85f).height(36.dp))
+                if (graph != null) {
+                    Sparkline(graph, accent, Modifier.weight(.55f).height(36.dp), updated.takeIf { message != null })
+                }
+                if (retry) TrendRetry(label, state.refreshing) { loadHistory(tile.entity, true) }
             }
         } else {
-            Column(Modifier.fillMaxWidth().padding(tileContentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AccentedTileTitle(label, null, tile.accent, Modifier.weight(1f), maxLines = 1, customIcon = icon,
-                        surface = colors.surfaceContainer)
-                    if (graph != null) Text("6 h", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = informationTileVerticalPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                InformationTileHeader(label, icon, colors.surfaceContainer, tile.accent) {
+                    if (graph != null) {
+                        val window = if (message != null && updated != null) "Updated $updated" else "6 h"
+                        Text(window, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    }
                 }
-                GraphReading(entity, prominent = true)
-                if (graph != null) Sparkline(graph, accent, Modifier.fillMaxWidth().height(38.dp))
-                else TileStatus(
-                    when {
-                        link != Link.ONLINE -> "History unavailable"
-                        history != null -> "No history"
-                        else -> "Loading history…"
-                    },
-                    maxLines = 1,
-                )
+                if (message == null) {
+                    GraphReading(entity, prominent = true)
+                    if (graph != null) Sparkline(graph, accent, Modifier.fillMaxWidth().height(38.dp))
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            GraphReading(entity)
+                            TileStatus(message, maxLines = 1)
+                        }
+                        if (graph != null) Sparkline(graph, accent, Modifier.weight(.65f).height(32.dp), updated)
+                        if (retry) TrendRetry(label, state.refreshing) { loadHistory(tile.entity, true) }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun TrendRetry(label: String, refreshing: Boolean, retry: () -> Unit) {
+    TextButton(onClick = retry, enabled = !refreshing, modifier = Modifier.heightIn(min = 48.dp).semantics {
+        contentDescription = "Retry history for $label"
+    }) { Text("Retry", maxLines = 1) }
 }
 
 @Composable
@@ -126,8 +162,10 @@ private fun GraphReading(entity: Entity?, prominent: Boolean = false) {
 }
 
 @Composable
-private fun Sparkline(history: GraphHistory, accent: Color, modifier: Modifier) {
-    Spacer(modifier.semantics { contentDescription = "Last six hours" }.drawWithCache {
+private fun Sparkline(history: GraphHistory, accent: Color, modifier: Modifier, staleTime: String? = null) {
+    Spacer(modifier.semantics {
+        contentDescription = if (staleTime == null) "Last six hours" else "History last updated $staleTime"
+    }.drawWithCache {
         val points = history.points
         val low = points.minOf { it.value }
         val high = points.maxOf { it.value }

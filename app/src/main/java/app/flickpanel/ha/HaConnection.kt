@@ -87,7 +87,8 @@ internal class HaConnection(
 
     fun currentSocket(): HaSocket = socket.get() ?: throw HaProblem("Home Assistant is reconnecting")
 
-    suspend fun request(type: String, data: JSONObject): JSONObject = currentSocket().request(type, data)
+    suspend fun request(type: String, data: JSONObject, responseTimeoutMillis: Long = RESPONSE_TIMEOUT_MS): JSONObject =
+        currentSocket().request(type, data, responseTimeoutMillis)
 
     private suspend fun reconnect(worker: Job) {
         var wait = FIRST_RETRY_DELAY_MS

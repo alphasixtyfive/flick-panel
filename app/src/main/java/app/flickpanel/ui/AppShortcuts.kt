@@ -143,11 +143,11 @@ internal fun AppTile(tile: TileSpec, modifier: Modifier) {
             Toast.makeText(context, "$label couldn't open", Toast.LENGTH_SHORT).show()
         }
     }, modifier = modifier, shape = panelCardShape, color = colors.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = 14.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (image != null) Image(image, null, Modifier.size(tileArtworkSize))
-            else TileIconBadge(Icons.Rounded.Apps, colors.surfaceContainer, colors.primary, size = tileArtworkSize)
+            if (image != null) Image(image, null, Modifier.size(tileIconSize))
+            else TileIconBadge(Icons.Rounded.Apps, colors.surfaceContainer, colors.primary)
             TileTitle(label, Modifier.weight(1f))
             Icon(Icons.Rounded.ArrowOutward, "Open app", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         }

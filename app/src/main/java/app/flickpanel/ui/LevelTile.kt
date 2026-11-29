@@ -1,10 +1,6 @@
 package app.flickpanel.ui
 
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -18,7 +14,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import app.flickpanel.PanelViewModel
 import app.flickpanel.config.TileAccent
 import app.flickpanel.ha.Entity
@@ -81,16 +76,11 @@ internal fun LevelTile(
         color = surface,
         contentColor = colors.onSurface,
     ) {
-        Column(
-            Modifier.fillMaxSize().tileFill(filledLevel / 100f, fill)
-                .padding(horizontal = tileContentPadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val tint = tileAccentColour(accent, surface, filledSurface = fill)
-            ControlTileTitle(label, icon, surface, tint, adjust = adjust, enabled = enabled, maxLines = 1,
-                adjustIcon = adjustIcon)
-            if (status.endsWith('%') || enabled && pending == null) TileValue(status)
-            else TileStatus(status)
+        val tint = tileAccentColour(accent, surface, filledSurface = fill)
+        ControlTileContent(label, compact = true, modifier = Modifier.tileFill(filledLevel / 100f, fill), badge = {
+            ControlTileBadge(label, icon, surface, tint, adjust, enabled, adjustIcon)
+        }) {
+            CompactControlStatus(status, color = if (enabled && pending == null) colors.onSurface else colors.onSurfaceVariant)
         }
     }
 }

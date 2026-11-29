@@ -13,13 +13,13 @@ Use HTTPS for remote connections. A private IPv4 address such as `http://192.168
 
 ### Update Flick Panel
 
-Hold **Home**, enter the setup PIN, then open **Panel → Updates**. If a newer release is available, tap **Download update** and then **Install update**. Confirm the installation in Android. If Android asks you to allow installs from Flick Panel, grant permission, then unlock setup and return to **Updates** to finish.
+Tap the **Settings** gear in the top-right corner, enter the setup PIN, and open **Panel → Updates**. If a newer version is available, tap **Download update**, then **Install update**. If Android asks you to allow installs from Flick Panel, grant permission and return to the app. Enter the PIN to go straight back to **Updates** with the download ready. Tap **Install update** and confirm in Android.
 
 ## Favourites and rooms
 
 Choose **Add tile** in setup and search by entity name, ID, or room. Choose a tile format and optionally give it a shorter label. **Standard** and **Wide** set its size in the grid. Choose **Accent** on supported tiles to tint the tile and its icon, or to colour a graph line. **Theme** follows the panel's colours. To reorder a tile, drag its handle or tap the handle to move it one place. Use the tile menu to resize or remove it. **Undo removal** is available before saving. Tap **Preview layout** to see your draft on the full dashboard and check which tiles fit on the first page. Close the preview to keep editing.
 
-Under **Rooms**, choose which Home Assistant areas to show and set their order. Open a room to hide, show, resize, rename, recolour, or reorder controls. A custom name applies to that room. Search hidden controls by name, entity ID, or type. Use **Switch** or **Dimmer** for dimmable lights. **Use automatic layout** restores that room's defaults. **Heating controls** determines whether assigned thermostats appear in rooms.
+Under **Rooms**, choose which Home Assistant areas to show and set their order. Open a room to hide, show, resize, rename, recolour, or reorder controls. A custom name applies to that room. Use **Find a hidden control** to search by name, entity ID, or type. A room can show up to 32 controls. If the room is full, tap **Replace** beside the control you want and choose which visible control it should take the place of. Use **Switch** or **Dimmer** for dimmable lights. **Use automatic layout** restores that room's defaults. **Heating controls** determines whether assigned thermostats appear in rooms.
 
 A button with a linked **Status timer** shows the remaining time and a progress fill while its timer runs.
 
@@ -50,15 +50,15 @@ See the [demo dashboard and room controls](screenshots/) for a starting point.
 | Fan | Tap to turn a fan on or off and swipe to set its speed when the device supports those controls. |
 | Cover | Operate blinds, shades, garage doors, or gates. A gate uses one tap and shows its current state. |
 | Thermostat | See the current and target temperatures and adjust the target. |
-| Value, Percentage or Small graph | Read a sensor, show a fill bar for a 0–100% sensor, or see recent numeric history. |
+| Value, Percentage or Small graph | Read a sensor, show a fill bar for a 0–100% sensor, or see recent numeric history. When history can’t refresh, the graph flags saved readings as stale and offers **Retry** while connected. |
 | Button or Countdown | Run a scene, script, or button action. Link a timer to a Button or show it on its own as a Countdown. Enable confirmation for actions that deserve a second tap. |
 | Selector or Number control | Choose one of a Home Assistant select entity's options or adjust a number using its configured range and step. |
-| Music player | See whether the player is playing, buffering, or paused. Open artwork, playback controls, position, volume, and the media library when supported. |
+| Music player | See the speaker name and its current track or status. Tap to open playback, volume, and the media library. When Home Assistant supports speaker power, **Turn on** wakes an off speaker without sending a playback command. |
 | Tasks or Calendar | Check off and add items, restore completed items, or see the next seven days of events. |
 | Person location | Show a person's Home Assistant picture and zone. Open the built-in map when Home Assistant supplies a position. |
 | Vacuum | See the robot's status and battery. Tap to open its map and choose rooms to clean. |
 | Image or Content reader | Show an image entity or open text such as a recipe from a sensor state or attribute. |
-| Weather or Camera | Put current weather near the clock, or open a camera preview for live video. |
+| Weather or Camera | See conditions and temperature on a weather tile, or tap a camera preview to open live video. |
 
 The map works offline. It includes a worldwide overview and detailed road, park, and water data for north and central London and Varna. [Map data credits](../app/src/main/assets/offline_map/ATTRIBUTION.md)
 

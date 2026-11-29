@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
@@ -43,13 +42,11 @@ internal fun AgendaPreview(
     Surface(onClick = open, modifier = modifier.semantics { onClick(label = "Open $title", action = null) },
         color = surface, contentColor = colors.onSurface, shape = panelCardShape) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = informationTileVerticalPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val icon = customIcon ?: if (calendar) Icons.Rounded.CalendarMonth else Icons.Rounded.Checklist
-                TileIconBadge(icon, surface, tileAccentColour(accent, surface), size = compactTileIconSize)
-                TileTitle(title, Modifier.weight(1f), maxLines = if (calendar) 1 else 2)
+            val icon = customIcon ?: if (calendar) Icons.Rounded.CalendarMonth else Icons.Rounded.Checklist
+            InformationTileHeader(title, icon, surface, accent, maxLines = if (calendar) 1 else 2) {
                 when {
                     calendar && stale -> TileStatus("Last update", maxLines = 1)
                     expanded && tasks.isNotEmpty() -> TileStatus("${tasks.size} left", maxLines = 1, color = colors.primary)

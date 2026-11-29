@@ -17,6 +17,13 @@ Use these rules when adding or updating a screen.
 - Show a footer when the screen has an action to offer. Settings shows **Save changes** when there are edits. Read-only views let the content use the available height.
 - Keep playback and intercom controls in their media docks. In dialogs and sheets, keep confirmation and dismissal in the Material component's action slots. [Compose Scaffold](https://developer.android.com/develop/ui/compose/components/scaffold) · [Touch targets](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 
+## Dashboard tiles
+
+- Put the **Settings** gear at the trailing edge of the dashboard header.
+- Place the device icon to the left of the title. For switches, dimmers, fans, and speakers, put the status or current value directly beneath the name. Centre a scene name beside its icon and show a status beneath it when there is one.
+- Calendar, weather, and trend tiles share a header. Put the tile's content below the header. The compact trend can place its chart beside the reading.
+- Put thermostat and number controls on the same row as the value, with minus followed by plus. Keep both buttons 48 dp wide and high.
+
 ## How the screens fit
 
 | Screen | Header and footer |

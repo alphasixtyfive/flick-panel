@@ -1,10 +1,7 @@
 package app.flickpanel.ui
 
 import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +46,7 @@ private sealed interface UpdateView {
 }
 
 @Composable
-internal fun PanelUpdates(hasChanges: Boolean) {
+internal fun PanelUpdates(hasChanges: Boolean, resumedRelease: PanelRelease?, openInstallPermission: (PanelRelease) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val downloads = remember(context) { PanelUpdateDownload(context.cacheDir) }
@@ -59,11 +56,11 @@ internal fun PanelUpdates(hasChanges: Boolean) {
     var view by remember { mutableStateOf<UpdateView>(UpdateView.Checking) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    suspend fun check() {
+    suspend fun check(saved: PanelRelease? = null) {
         view = UpdateView.Checking
         error = null
         try {
-            val release = downloads.check(BuildConfig.VERSION_NAME, Build.SUPPORTED_ABIS.toList())
+            val release = saved ?: downloads.check(BuildConfig.VERSION_NAME, Build.SUPPORTED_ABIS.toList())
             val apk = release?.let { downloads.cached(it) }
             view = when {
                 release == null -> UpdateView.Current
@@ -77,7 +74,7 @@ internal fun PanelUpdates(hasChanges: Boolean) {
             view = UpdateView.Failed
         }
     }
-    LaunchedEffect(downloads) { check() }
+    LaunchedEffect(downloads, resumedRelease) { check(resumedRelease) }
 
     val current = view
     val status = when (current) {
@@ -147,10 +144,9 @@ internal fun PanelUpdates(hasChanges: Boolean) {
                 UpdateAction("Install update") {
                     if (view == current) {
                         if (!context.packageManager.canRequestPackageInstalls()) {
-                            error = "Allow Flick Panel to install updates in Android Settings, then open Updates again."
+                            error = "Allow Flick Panel to install updates, then return and unlock Setup."
                             try {
-                                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.fromParts("package", context.packageName, null)))
+                                openInstallPermission(current.release)
                             } catch (_: ActivityNotFoundException) {
                                 error = "Open Install unknown apps in Android Settings and allow Flick Panel."
                             } catch (_: SecurityException) {

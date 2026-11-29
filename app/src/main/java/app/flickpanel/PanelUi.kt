@@ -5,7 +5,6 @@ import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Catalogue
 import app.flickpanel.ha.Entity
-import app.flickpanel.ha.GraphHistory
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.PanelCommand
 import app.flickpanel.ha.PanelRemoteState
@@ -44,12 +43,13 @@ internal data class PanelUi(
     val unlocking: Boolean = false,
     val editor: Boolean = false,
     val connectionEditor: Boolean = false,
+    val reopeningUpdates: Boolean = false,
     val remoteName: String? = null,
     val remoteState: PanelRemoteState = PanelRemoteState.DISABLED,
     val busy: Boolean = false,
     val error: String? = null,
     val pending: Map<String, String> = emptyMap(),
-    val graphs: Map<String, GraphHistory> = emptyMap()
+    val graphs: Map<String, TrendState> = emptyMap()
 ) {
     val config get() = layout.config
     val catalogue get() = layout.catalogue

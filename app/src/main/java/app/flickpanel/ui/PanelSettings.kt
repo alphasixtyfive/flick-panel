@@ -71,6 +71,7 @@ internal fun PanelSettings(
     chooseBadge: () -> Unit, editBadge: (HomeBadge) -> Unit,
     onInput: () -> Unit,
     backup: (PanelBackupAction) -> Unit,
+    updates: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val album = draft.idleAlbum?.title ?: "Clock only"
@@ -179,7 +180,7 @@ internal fun PanelSettings(
                 Text("Backups leave your setup PIN and Home Assistant connection on this device.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            PanelPage.UPDATES -> PanelUpdates(hasChanges = draft != state.config)
+            PanelPage.UPDATES -> updates()
             PanelPage.ABOUT -> PanelAbout { open(PanelPage.FONT_LICENCE) }
             PanelPage.FONT_LICENCE -> FontLicence()
         }

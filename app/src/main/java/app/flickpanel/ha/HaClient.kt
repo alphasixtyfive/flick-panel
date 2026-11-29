@@ -5,6 +5,8 @@ import app.flickpanel.config.validIntercomStream
 import app.flickpanel.camera.CameraAudioOffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,6 +18,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
+private const val MEDIA_POWER_RESPONSE_TIMEOUT_MS = 20_000L
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 private val streamPath = Regex("/api/hls/[A-Za-z0-9_-]{8,160}/[A-Za-z0-9_-]+\\.m3u8")
 private const val MAX_PHOTO_BYTES = 12 * 1024 * 1024L
@@ -25,21 +28,21 @@ internal class CameraStream(val url: HttpUrl, val transport: OkHttpClient)
 internal class HaClient(
     private val credentials: HaCredentials,
     scope: CoroutineScope,
-) {
+) : HaPanelTransport {
     private val connection = HaConnection(credentials, scope)
-    val connectionState = connection.state
-    val panelRemoteState = connection.panelState
-    val panelCommands = connection.panelCommands
+    override val connectionState = connection.state
+    override val panelRemoteState = connection.panelState
+    override val panelCommands = connection.panelCommands
     private val videoClient: OkHttpClient by lazy { HaHttp.videoClient(credentials.server) }
     private val cameraCapabilities = ConcurrentHashMap<String, Pair<Long, CameraCapabilities>>()
 
-    fun start() = connection.start()
-    fun retry() = connection.retry()
-    fun stop() = connection.stop()
-    fun select(ids: Set<String>) = connection.select(ids)
-    fun setPanelWebhook(webhookId: String?) = connection.setPanelWebhook(webhookId)
+    override fun start() = connection.start()
+    override fun retry() = connection.retry()
+    override fun stop() = connection.stop()
+    override fun select(ids: Set<String>) = connection.select(ids)
+    override fun setPanelWebhook(webhookId: String?) = connection.setPanelWebhook(webhookId)
 
-    suspend fun catalogue(): Catalogue = loadCatalogue { request(it) }
+    override suspend fun catalogue(): Catalogue = withContext(Dispatchers.Default) { loadCatalogue { request(it) } }
 
     suspend fun publishPanelSensors(webhookId: String, readings: List<PanelSensorReading>): Set<PanelSensor> {
         if (readings.isEmpty()) return emptySet()
@@ -88,7 +91,7 @@ internal class HaClient(
         }
     }
 
-    suspend fun command(entity: String, domain: String, service: String, values: JSONObject = JSONObject()) {
+    override suspend fun command(entity: String, domain: String, service: String, values: JSONObject) {
         callEntityService(entity, domain, service, values)
     }
 
@@ -104,7 +107,10 @@ internal class HaClient(
         val data = JSONObject().put("domain", domain).put("service", service)
             .put("target", JSONObject().put("entity_id", entity)).put("service_data", values)
         if (returnResponse) data.put("return_response", true)
-        return request("call_service", data)
+        // A player may wait for an external amplifier before acknowledging power-on.
+        val timeout = if (domain == "media_player" && service == "turn_on") MEDIA_POWER_RESPONSE_TIMEOUT_MS
+            else RESPONSE_TIMEOUT_MS
+        return connection.request("call_service", data, responseTimeoutMillis = timeout)
     }
 
     suspend fun tasks(entity: String): List<AgendaTask> {
@@ -158,7 +164,7 @@ internal class HaClient(
         return decodeAreas(request("config/area_registry/list").optJSONArray("result")).filter { it.id in mapped }
     }
 
-    suspend fun history(entity: String): GraphHistory {
+    override suspend fun history(entity: String): GraphHistory {
         require(validEntity(entity))
         val now = Instant.now()
         val start = now.minusSeconds(6 * 3600)

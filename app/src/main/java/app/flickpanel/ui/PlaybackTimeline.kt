@@ -21,6 +21,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.flickpanel.ha.PlaybackProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -30,15 +33,7 @@ import java.time.Instant
 internal fun PlaybackTimeline(
     timeline: PlaybackProgress, track: String, canSeek: Boolean, enabled: Boolean, seek: (Double) -> Unit,
 ) {
-    val advancing = timeline.advancingSince
-    var now by remember(advancing) { mutableStateOf(Instant.now()) }
-    LaunchedEffect(advancing) {
-        if (advancing == null) return@LaunchedEffect
-        while (isActive) {
-            delay(1000)
-            now = Instant.now()
-        }
-    }
+    val now = playbackClock(timeline.advancingSince)
     var drag by remember(track) { mutableStateOf<Float?>(null) }
     val position = drag?.let { it * timeline.duration } ?: timeline.positionAt(now)
     val progress = (position / timeline.duration).toFloat()
@@ -65,6 +60,21 @@ internal fun PlaybackTimeline(
             Text(playbackTime(timeline.duration), color = colors.onSurfaceVariant, style = style)
         }
     }
+}
+
+@Composable
+internal fun playbackClock(advancingSince: Instant?): Instant {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember(advancingSince) { mutableStateOf(Instant.now()) }
+    if (advancingSince != null) LaunchedEffect(advancingSince, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                now = Instant.now()
+                delay(1000)
+            }
+        }
+    }
+    return now
 }
 
 private fun playbackTime(seconds: Double): String {

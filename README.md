@@ -23,7 +23,7 @@ Start with the [example layout in the manual](docs/manual.md#example-kitchen-lay
 
 ## Get started
 
-Flick Panel requires Android 9 or later. Install the APK, enter your Home Assistant address and a long-lived access token, then set a PIN for editing. Hold **Home** in Flick Panel to return to setup.
+Flick Panel requires Android 9 or later. Install the APK, enter your Home Assistant address and a long-lived access token, then set a PIN for editing. Tap the **Settings** gear in the top-right corner of the dashboard to return to setup.
 
 The [user manual](docs/manual.md) covers connection, editing, cameras, room layouts, photos, backups, and tablet actions. The optional Home Assistant integration adds a display switch and actions for automations.
 

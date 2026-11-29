@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -75,20 +77,40 @@ internal fun NumberTile(
     val range = entity?.numberRange
     Surface(modifier, shape = panelCardShape, color = tileContainerColour(accent),
         contentColor = MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.fillMaxWidth().padding(tileContentPadding),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        StepValueTileContent(
+            value = pending ?: displayValue(entity),
+            decreaseLabel = "Decrease $label",
+            increaseLabel = "Increase $label",
+            canDecrease = enabled && value != null && range?.adjacent(value, false) != null,
+            canIncrease = enabled && value != null && range?.adjacent(value, true) != null,
+            step = step,
+        ) {
             AccentedTileTitle(label, Icons.Rounded.Numbers, accent, customIcon = icon)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TileValue(pending ?: displayValue(entity), Modifier.weight(1f), maxLines = 2)
-                FilledTonalIconButton(onClick = { step(false) },
-                    enabled = enabled && value != null && range?.adjacent(value, false) != null) {
-                    Icon(Icons.Rounded.Remove, "Decrease $label", Modifier.size(compactTileIconSize))
-                }
-                FilledTonalIconButton(onClick = { step(true) },
-                    enabled = enabled && value != null && range?.adjacent(value, true) != null) {
-                    Icon(Icons.Rounded.Add, "Increase $label", Modifier.size(compactTileIconSize))
-                }
+        }
+    }
+}
+
+@Composable
+internal fun StepValueTileContent(
+    value: String?, decreaseLabel: String, increaseLabel: String, canDecrease: Boolean, canIncrease: Boolean,
+    step: (Boolean) -> Unit, caption: String? = null, empty: String = "Unavailable",
+    header: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = tileContentPadding, vertical = 12.dp)) {
+        header()
+        Spacer(Modifier.weight(1f))
+        caption?.let { TileStatus(it, maxLines = 1) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (value == null) TileStatus(empty, Modifier.weight(1f))
+            else TileValue(value, Modifier.weight(1f), maxLines = 2)
+            FilledTonalIconButton(onClick = { step(false) }, modifier = Modifier.size(48.dp), enabled = canDecrease) {
+                Icon(Icons.Rounded.Remove, decreaseLabel, Modifier.size(compactTileIconSize))
+            }
+            FilledTonalIconButton(onClick = { step(true) }, modifier = Modifier.size(48.dp), enabled = canIncrease) {
+                Icon(Icons.Rounded.Add, increaseLabel, Modifier.size(compactTileIconSize))
             }
         }
     }

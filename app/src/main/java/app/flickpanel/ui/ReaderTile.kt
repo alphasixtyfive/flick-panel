@@ -57,7 +57,7 @@ internal fun ReaderTile(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TileIconBadge(icon ?: Icons.AutoMirrored.Rounded.Article, surface, tileAccentColour(accent, surface),
-                    size = compactTileIconSize)
+                    size = tileHeadingIconSize)
                 TileTitle(label, Modifier.weight(1f))
             }
             TileStatus(content?.preview ?: "Text unavailable")

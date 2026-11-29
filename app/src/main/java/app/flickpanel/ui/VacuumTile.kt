@@ -37,7 +37,7 @@ internal fun VacuumTile(
         ControlTileContent(label, compact, titleLines = 1, badge = {
             val tint = tileAccentColour(accent, surface)
             if (icon == null) TileIconBadge(surface, tint) { ink ->
-                VacuumIcon(ink, Modifier.size(24.dp))
+                VacuumIcon(ink, Modifier.size(28.dp))
             } else TileIconBadge(icon, surface, tint)
         }) {
             Row(

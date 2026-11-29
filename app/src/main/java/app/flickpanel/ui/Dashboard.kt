@@ -205,7 +205,7 @@ private fun DashboardHeader(
     val details: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(if (prominent) 34.dp else 11.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            WeatherSummary(weather, compact = !prominent, prominent = prominent)
+            WeatherSummary(weather, prominent = prominent)
             HeaderClock(prominent, idle)
         }
     }

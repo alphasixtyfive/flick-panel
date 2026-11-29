@@ -102,7 +102,10 @@ internal class HaSocket(client: OkHttpClient, private val credentials: HaCredent
         }
     }
 
-    suspend fun request(type: String, data: JSONObject = JSONObject(), onSend: (Int) -> Unit = {}): JSONObject {
+    suspend fun request(
+        type: String, data: JSONObject = JSONObject(), responseTimeoutMillis: Long = RESPONSE_TIMEOUT_MS,
+        onSend: (Int) -> Unit = {},
+    ): JSONObject {
         val reply = CompletableDeferred<JSONObject>()
         val message = JSONObject().apply {
             data.keys().forEach { key -> put(key, data.get(key)) }
@@ -110,7 +113,7 @@ internal class HaSocket(client: OkHttpClient, private val credentials: HaCredent
         }
         val id = sendRequest(message, reply, onSend)
         try {
-            val result = withTimeoutOrNull(RESPONSE_TIMEOUT_MS) { reply.await() }
+            val result = withTimeoutOrNull(responseTimeoutMillis) { reply.await() }
                 ?: throw HaProblem("Home Assistant didn't reply")
             if (!result.optBoolean("success")) throw HaProblem(
                 when (result.optJSONObject("error")?.optString("code")) {

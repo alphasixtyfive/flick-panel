@@ -31,7 +31,7 @@ import app.flickpanel.ha.MediaTransport
 internal fun MusicPlayerScreen(id: String, state: PanelUi, model: PanelViewModel) {
     val entity = state.entities[id]
     val label = state.entityName(id)
-    val playback = MusicPlayback(label, entity, state.link == Link.ONLINE && entity?.available == true, id in state.pending)
+    val playback = MusicPlayback(label, entity, state.link == Link.ONLINE && entity?.available == true, state.pending[id])
     val artwork = rememberPanelImage(playback.artworkUrl, model::cachedArtwork, model::loadArtwork)
     val library = remember(id) { MusicLibraryState() }
     var browsing by rememberSaveable(id) { mutableStateOf(false) }
@@ -52,7 +52,8 @@ internal fun MusicPlayerScreen(id: String, state: PanelUi, model: PanelViewModel
                 NowPlaying(
                     playback, artwork, browse = if (playback.canBrowse) ({ browsing = true }) else null,
                     close = model::closeMusic,
-                    transport = transport, seek = { model.seekMusic(id, it) }, volume = volume,
+                    turnOn = { model.turnOnMusic(id) }, transport = transport,
+                    seek = { model.seekMusic(id, it) }, volume = volume,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

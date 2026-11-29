@@ -36,6 +36,7 @@ internal fun ToggleActionTile(
     val colors = MaterialTheme.colorScheme
     val action = tile.kind == TileKind.ACTION
     val timed = action && tile.statusEntity != null
+    val inlineStatus = compact || !timed
     val domain = tile.entity.substringBefore('.')
     val icon = tile.icon?.symbol
     val confirming = remember(tile.entity) { mutableStateOf(false) }
@@ -72,7 +73,7 @@ internal fun ToggleActionTile(
     }, shape = panelCardShape, color = background,
         contentColor = if (usePrimary) colors.onPrimaryContainer else colors.onSurface) {
         val progress = Modifier.tileFill(countdown?.progress ?: 0f, timerFill ?: iconTint.copy(alpha = .18f))
-        ControlTileContent(label, compact, progress, badge = {
+        ControlTileContent(label, inlineStatus, progress, titleLines = if (inlineStatus && text != null) 1 else 2, badge = {
             val symbol = icon ?: when {
                 action -> actionTileIcon(domain, timed)
                 domain == "light" -> Icons.Rounded.Lightbulb
@@ -88,7 +89,7 @@ internal fun ToggleActionTile(
                     else -> colors.onSurfaceVariant
                 }
                 when {
-                    compact -> CompactControlStatus(text, color = statusColor)
+                    inlineStatus -> CompactControlStatus(text, color = statusColor)
                     emphasized -> TileValue(text, maxLines = 2)
                     else -> TileStatus(text, color = statusColor)
                 }

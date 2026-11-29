@@ -78,16 +78,27 @@ internal data class RoomLayout(
         val discovered = catalogue.room(area.id).asSequence().map(Entry::entity)
             .filterNot { it.id in savedIds }
             .sortedWith(compareBy({ !shownByDefault(it) }, { it.domain != "light" }, { it.id !in favourites }))
-            .take((roomTileLimit - savedDevices.count { (_, device) -> device != null }).coerceAtLeast(0))
+        var shown = 0
         return buildList {
-            for ((preference, device) in savedDevices) add(roomControl(preference, device))
+            fun addControl(preference: RoomTilePreference, device: Entity?) {
+                val control = roomControl(preference, device)
+                if (control.tile == null || preference.hidden) {
+                    add(control)
+                } else if (shown < roomTileLimit) {
+                    add(control)
+                    shown++
+                } else {
+                    add(control.copy(preference = preference.copy(hidden = true)))
+                }
+            }
+            for ((preference, device) in savedDevices) addControl(preference, device)
             for (device in discovered) {
                 val preference = RoomTilePreference(
                     device.id,
                     hidden = !shownByDefault(device),
                     followsArea = true,
                 )
-                add(roomControl(preference, device))
+                addControl(preference, device)
             }
         }
     }

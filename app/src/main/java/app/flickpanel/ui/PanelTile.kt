@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
@@ -22,10 +24,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.flickpanel.PanelUi
 import app.flickpanel.PanelViewModel
+import app.flickpanel.TrendState
+import app.flickpanel.config.TileAccent
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Entity
-import app.flickpanel.ha.GraphHistory
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.canDim
 import app.flickpanel.ha.personPicture
@@ -33,9 +36,10 @@ import app.flickpanel.ha.readContent
 
 internal val panelCardShape = RoundedCornerShape(26.dp)
 internal val tileContentPadding = 16.dp
-internal val tileIconSize = 32.dp
+internal val tileIconSize = 40.dp
+internal val tileHeadingIconSize = 32.dp
 internal val compactTileIconSize = 28.dp
-internal val tileArtworkSize = 36.dp
+internal val informationTileVerticalPadding = 10.dp
 
 @Composable
 internal fun PanelTile(
@@ -67,7 +71,7 @@ internal fun PanelTile(
 @Composable
 private fun TileContent(
     tile: TileSpec, label: String, entity: Entity?, live: Entity?, status: Entity?, pending: String?,
-    link: Link, history: GraphHistory?, reduceMotion: Boolean, model: PanelViewModel,
+    link: Link, history: TrendState?, reduceMotion: Boolean, model: PanelViewModel,
     modifier: Modifier, compactHistory: Boolean, expandedAgenda: Boolean, compactControls: Boolean,
 ) {
     val online = link == Link.ONLINE
@@ -87,7 +91,7 @@ private fun TileContent(
         TileKind.CLIMATE -> ClimateTile(label, entity, live, pending, ready, modifier, tile.accent, icon) { increase ->
             model.stepTemperature(tile.entity, increase)
         }
-        TileKind.MEDIA -> MusicTile(label, entity, available, model, modifier, tile.accent, compactControls, icon)
+        TileKind.MEDIA -> MusicTile(label, live, pending, available, model, modifier, tile.accent, icon)
         TileKind.CHOICE -> ChoiceTile(label, entity, pending, ready, modifier, tile.accent, icon) { option ->
             live?.let { model.selectOption(it, option) }
         }
@@ -126,9 +130,8 @@ internal fun ControlTileContent(
     label: String,
     compact: Boolean,
     modifier: Modifier = Modifier,
-    titleLines: Int = 2,
+    titleLines: Int = if (compact) 1 else 2,
     regularPadding: Dp = 12.dp,
-    headingDetail: @Composable () -> Unit = {},
     badge: @Composable () -> Unit,
     detail: @Composable () -> Unit,
 ) {
@@ -139,20 +142,17 @@ internal fun ControlTileContent(
     val iconGap = Arrangement.spacedBy(8.dp)
     if (compact) {
         Row(content, horizontalArrangement = iconGap, verticalAlignment = Alignment.CenterVertically) {
+            badge()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                TileTitle(label, maxLines = 1)
+                TileTitle(label, maxLines = titleLines)
                 detail()
             }
-            badge()
         }
     } else {
         Column(content, verticalArrangement = Arrangement.SpaceBetween) {
             Row(horizontalArrangement = iconGap, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).align(Alignment.Top)) {
-                    TileTitle(label, maxLines = titleLines)
-                    headingDetail()
-                }
                 badge()
+                TileTitle(label, Modifier.weight(1f).align(Alignment.Top), maxLines = titleLines)
             }
             detail()
         }
@@ -168,13 +168,17 @@ internal fun CompactControlStatus(
 }
 
 @Composable
-internal fun ControlTileTitle(
-    label: String, icon: ImageVector, surface: Color, tint: Color, adjust: (() -> Unit)? = null, enabled: Boolean = true,
-    maxLines: Int = 2, adjustIcon: ImageVector? = null,
+internal fun InformationTileHeader(
+    label: String, icon: ImageVector, surface: Color, accent: TileAccent? = null, maxLines: Int = 1,
+    trailing: @Composable () -> Unit = {},
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TileTitle(label, Modifier.weight(1f).align(Alignment.Top), maxLines = maxLines)
-        ControlTileBadge(label, icon, surface, tint, adjust, enabled, adjustIcon)
+    Row(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TileIconBadge(icon, surface, tileAccentColour(accent, surface), size = tileHeadingIconSize)
+        TileTitle(label, Modifier.weight(1f), maxLines = maxLines)
+        trailing()
     }
 }
 
@@ -184,7 +188,7 @@ internal fun ControlTileBadge(
     adjust: (() -> Unit)?, enabled: Boolean, adjustIcon: ImageVector?,
 ) {
     if (adjust == null) TileIconBadge(icon, surface, tint)
-    else IconButton(onClick = adjust, enabled = enabled) {
+    else IconButton(onClick = adjust, enabled = enabled, modifier = Modifier.size(tileIconSize)) {
         TileIconBadge(adjustIcon ?: Icons.Rounded.Tune, surface, tint, description = "Adjust $label")
     }
 }

@@ -18,6 +18,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoomLayoutTest {
+    @Test fun catalogueKeepsControlsPastTheVisibleLimit() {
+        val kitchen = Area("kitchen", "Kitchen")
+        val devices = (1..40).map { Entity("light.device_$it", "off") }
+        val catalogue = Catalogue(devices.map { Entry(it, kitchen.id, false, true) }, listOf(kitchen))
+        val config = PanelConfig(roomIds = listOf(kitchen.id))
+        val layout = RoomLayout(config, catalogue)
+        val tiles = layout.sections.single().tiles
+        assertEquals(32, tiles.size)
+        assertEquals(40, layout.controls(kitchen).size)
+        assertTrue(layout.controls(kitchen).last().preference.hidden)
+        val preferences = tiles.map { RoomTilePreference(it.entity, hidden = it == tiles.first()) } +
+            RoomTilePreference(devices.last().id)
+        val edited = RoomLayout(config.copy(roomTiles = mapOf(kitchen.id to preferences)), catalogue)
+        assertEquals(32, edited.sections.single().tiles.size)
+        assertTrue(edited.sections.single().tiles.any { it.entity == devices.last().id })
+    }
     @Test
     fun curatedRoomUsesAnExplicitCrossAreaLightAndMusicWithoutShowingAllSwitches() {
         val landing = Area("landing", "Landing")

@@ -66,7 +66,7 @@ internal fun PersonTile(
 @Composable
 private fun PersonAvatar(name: String, avatar: ImageBitmap?) {
     val colors = MaterialTheme.colorScheme
-    Surface(Modifier.size(44.dp).clearAndSetSemantics {}, shape = CircleShape,
+    Surface(Modifier.size(48.dp).clearAndSetSemantics {}, shape = CircleShape,
         color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
         if (avatar != null) {
             Image(avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -74,7 +74,7 @@ private fun PersonAvatar(name: String, avatar: ImageBitmap?) {
             val initials = remember(name) { avatarInitials(name) }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (initials.isEmpty()) {
-                    Icon(Icons.Rounded.Person, null, Modifier.size(24.dp))
+                    Icon(Icons.Rounded.Person, null, Modifier.size(28.dp))
                 } else {
                     val type = MaterialTheme.typography.titleMedium
                     val style = with(LocalDensity.current) { type.copy(fontSize = 20.dp.toSp(), lineHeight = 26.dp.toSp()) }

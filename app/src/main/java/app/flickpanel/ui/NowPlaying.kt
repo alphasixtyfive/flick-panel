@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ internal fun NowPlaying(
     artwork: ImageBitmap?,
     browse: (() -> Unit)?,
     close: () -> Unit,
+    turnOn: () -> Unit,
     transport: (MediaTransport) -> Unit,
     seek: (Double) -> Unit,
     volume: SpeakerVolume?,
@@ -102,7 +104,7 @@ internal fun NowPlaying(
                             shape = MaterialTheme.shapes.large)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (idle) {
-                                IdlePlayer(playback, browse, transport, showIcon = false)
+                                IdlePlayer(playback, browse, turnOn, transport, showIcon = false)
                             } else {
                                 TrackControls(playback, browse, transport, seek)
                             }
@@ -116,7 +118,7 @@ internal fun NowPlaying(
                             shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHighest,
                         ) {
                             Box(Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                                IdlePlayer(playback, browse, transport)
+                                IdlePlayer(playback, browse, turnOn, transport)
                             }
                         }
                     } else {
@@ -135,7 +137,7 @@ internal fun NowPlaying(
 
 @Composable
 private fun IdlePlayer(
-    playback: MusicPlayback, browse: (() -> Unit)?, transport: (MediaTransport) -> Unit,
+    playback: MusicPlayback, browse: (() -> Unit)?, turnOn: () -> Unit, transport: (MediaTransport) -> Unit,
     showIcon: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -150,11 +152,21 @@ private fun IdlePlayer(
             playback.title, style = MaterialTheme.typography.headlineSmall,
             color = colors.onSurface, textAlign = if (showIcon) TextAlign.Center else TextAlign.Start,
         )
-        if (playback.available && !playback.off && (browse != null || playback.canPlayPause)) {
-            val label = if (browse != null) "Browse music" else "Play"
-            val icon = if (browse != null) Icons.Rounded.LibraryMusic else Icons.Rounded.PlayArrow
+        val canStartPlayback = playback.available && !playback.off && (browse != null || playback.canPlayPause)
+        if (playback.canTurnOn || canStartPlayback) {
+            val label = when {
+                playback.canTurnOn -> playback.pendingLabel ?: "Turn on"
+                browse != null -> "Browse music"
+                else -> "Play"
+            }
+            val icon = when {
+                playback.canTurnOn -> Icons.Rounded.PowerSettingsNew
+                browse != null -> Icons.Rounded.LibraryMusic
+                else -> Icons.Rounded.PlayArrow
+            }
+            val action = if (playback.canTurnOn) turnOn else browse ?: { transport(MediaTransport.PLAY) }
             Button(
-                onClick = browse ?: { transport(MediaTransport.PLAY) },
+                onClick = action,
                 enabled = playback.ready, modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Icon(icon, null, Modifier.size(20.dp))
