@@ -83,7 +83,7 @@ Map the vacuum's segments to areas in its Home Assistant entity settings. Flick 
 - **Dashboard brightness** can follow Android or use a fixed level. **Screensaver brightness** sets the backlight for the clock and photos. **Reset** returns to 55% for photos or 13% for the clock alone. **Wall display** keeps Flick Panel awake while it is visible.
 - **Screensaver timeout** defaults to five minutes of dashboard inactivity. Set it to **Never automatically** to leave the timing to a Home Assistant automation or a tap on the clock.
 
-Enter a message or template under **Flick Panel → Configure** in the [Home Assistant integration](https://github.com/alphasixtyfive/flick-panel-home-assistant#screensaver-text). Then choose that tablet's **Screensaver message** sensor in the app. An existing [Template sensor](https://www.home-assistant.io/integrations/template/#creating-a-template-helper-from-the-user-interface) works too.
+Create a [Template sensor](https://www.home-assistant.io/integrations/template/#creating-a-template-helper-from-the-user-interface) in Home Assistant, or use an existing text sensor or input text helper. On the tablet, select it under **Panel → Display → Screensaver message**.
 
 For an appointment, return a short line such as `17:30 · Football practice` and leave the result empty when there is nothing to show. Use a shared calendar or a time-only message for a tablet in a common area. The [Calendar integration](https://www.home-assistant.io/integrations/calendar/) exposes the next event and provides a separate action to list events.
 
