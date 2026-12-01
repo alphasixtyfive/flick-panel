@@ -96,10 +96,10 @@ class PanelUiSmokeTest {
                 PanelScreen(state, model, backup = { _ -> }, openInstallPermission = { _ -> }, offlineMaps = { error("Unused") })
             }
             compose.waitUntil(5_000) { model.ui.value.configured }
-            compose.onNodeWithContentDescription("Setup PIN required").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Setup PIN required").assertExists().assertIsDisplayed()
             compose.onNodeWithText("NewTube").performClick()
-            compose.onNodeWithText("Open NewTube").assertIsDisplayed()
-            compose.onNodeWithText("Enter PIN").assertIsDisplayed()
+            compose.onNodeWithText("Open NewTube").assertExists().assertIsDisplayed()
+            compose.onNodeWithContentDescription("Enter PIN").assertExists().assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithText("Open NewTube").assertDoesNotExist()
         } finally {
