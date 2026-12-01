@@ -4,8 +4,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
+import kotlin.math.roundToInt
 
-internal val homePagerHeight = 56.dp
 private val compactControlHeight = 80.dp
 
 internal data class HomeTileRow(
@@ -37,7 +37,7 @@ internal fun homeBands(
     val cameras = groups.cameras.firstOrNull()
     val agenda = groups.agenda.singleOrNull()?.takeIf { groups.agendaColumns == 2 }
     val sideBySide = columns == 4 && cameras?.size == 2 && agenda != null &&
-        groups.people.isNotEmpty() && availableHeight >= overviewHeight + homePagerHeight
+        groups.people.isNotEmpty() && availableHeight >= overviewHeight
     val sidePeople = if (sideBySide) groups.people.take(3) else emptyList()
     val remainingPeople = groups.people.drop(sidePeople.size).flatten()
     val controls = groups.controls.flatten()
@@ -69,8 +69,8 @@ internal fun homeBands(
         val cameraSize = maxOf(208.dp * scale, agendaLane.laneHeight() - gateSpace)
         val cameraLane = listOfNotNull(HomeTileRow(cameras, 2, cameraSize), gateRow)
         val top = controlsWithoutGates.map { HomeTileRow(it, columns, controlHeight(it, compactControlHeight)).band() }
-        val overview = top + HomeBand(listOf(cameraLane, agendaLane)) + footer
-        if (homePageHeight(overview) <= availableHeight) return overview
+        val overview = HomeBand(listOf(cameraLane, agendaLane))
+        if (overview.height <= availableHeight) return top + overview + footer
     }
 
     val gatesBesideCameras = sideBySide && gates.isNotEmpty() && gatesFit
@@ -103,24 +103,12 @@ internal fun homeBands(
     }
 }
 
-internal fun homePages(bands: List<HomeBand>, height: Dp): List<List<HomeBand>> {
-    if (bands.isEmpty()) return emptyList()
-    val pageHeight = (height - homePagerHeight).coerceAtLeast(0.dp)
-    if (homePageHeight(bands) <= height || bands.first().height > pageHeight) return listOf(bands)
-    val pages = mutableListOf<MutableList<HomeBand>>()
-    var used = 0.dp
-    for (band in bands) {
-        val current = pages.lastOrNull()
-        if (current == null || used + tileGap + band.height > pageHeight) {
-            pages.add(mutableListOf(band))
-            used = band.height
-        } else {
-            current.add(band)
-            used += tileGap + band.height
-        }
-    }
-    return pages
-}
+internal data class HomeScrollPosition(val count: Int, val active: Int)
 
-internal fun homePageHeight(bands: List<HomeBand>): Dp =
-    bands.fold(tileGap * (bands.size - 1).coerceAtLeast(0)) { sum, band -> sum + band.height }
+internal fun homeScrollPosition(contentHeight: Int, viewportHeight: Int, offset: Int): HomeScrollPosition {
+    if (viewportHeight <= 0 || contentHeight <= viewportHeight) return HomeScrollPosition(0, 0)
+    val count = ((contentHeight - 1) / viewportHeight + 1).coerceAtMost(5)
+    val distance = contentHeight - viewportHeight
+    val progress = offset.coerceIn(0, distance).toFloat() / distance
+    return HomeScrollPosition(count, (progress * (count - 1)).roundToInt())
+}

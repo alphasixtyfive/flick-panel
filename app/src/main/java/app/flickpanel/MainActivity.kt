@@ -51,9 +51,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val systemBars = WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
         setContent {
             val state by model.ui.collectAsStateWithLifecycle()
             val keepScreenOn = state.screenBlank || state.configured && state.keepsDisplayAwake
@@ -68,11 +65,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(state.configured) {
-                val types = WindowInsetsCompat.Type.systemBars()
-                if (state.configured) systemBars.hide(types) else systemBars.show(types)
+                updateSystemBars(state.configured)
             }
             PanelScreen(state, model, ::chooseBackupFile, ::openInstallPermission) { offlineMaps.value }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && model.ui.value.configured) updateSystemBars(configured = true)
+    }
+
+    private fun updateSystemBars(configured: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val bars = WindowInsetsCompat.Type.systemBars()
+        if (configured) controller.hide(bars) else controller.show(bars)
     }
 
     override fun onStart() {

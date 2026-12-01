@@ -20,6 +20,7 @@ internal object PanelConfigCodec {
                     if (tile.wideOnTablet) put("wide", true)
                     if (tile.kind.supportsIcon) tile.icon?.let { put("icon", it.name) }
                     if (tile.confirmAction) put("confirm", true)
+                    if (tile.kind == TileKind.APP) tile.appPin?.let { put("appPin", it) }
                     tile.readerAttribute?.let { put("readerAttribute", it) }
                     if (tile.kind.supportsAccent) tile.accent?.let { put(tile.kind.accentKey, it.name) }
                     if (tile.kind == TileKind.VACUUM) {
@@ -107,6 +108,7 @@ internal object PanelConfigCodec {
                 vacuumMap = vacuumMap,
                 vacuumBattery = if (vacuumMap != null) tile.text("vacuumBattery")?.takeIf(::isVacuumBattery) else null,
                 icon = if (kind.supportsIcon) tile.tileIcon() else null,
+                appPin = if (kind == TileKind.APP) tile.opt("appPin") as? Boolean else null,
             )
         }.distinctBy { if (it.kind == TileKind.VACUUM) TileKind.VACUUM.name else it.entity }
         val homeMessage = obj.text("message")?.takeIf(::validEntity)

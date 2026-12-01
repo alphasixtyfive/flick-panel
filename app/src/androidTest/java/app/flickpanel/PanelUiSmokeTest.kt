@@ -1,5 +1,7 @@
 package app.flickpanel
 
+import android.app.Application
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -8,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -25,8 +28,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import app.flickpanel.config.PanelConfig
+import app.flickpanel.config.PanelStore
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Area
@@ -48,11 +54,13 @@ import app.flickpanel.ui.MiniPlayerTile
 import app.flickpanel.ui.MusicPlayback
 import app.flickpanel.ui.NumberTile
 import app.flickpanel.ui.PanelColors
+import app.flickpanel.ui.PanelScreen
 import app.flickpanel.ui.PanelUpdates
 import app.flickpanel.ui.RoomControlsEditor
 import app.flickpanel.ui.ToggleActionTile
 import app.flickpanel.ui.WeatherTile
 import app.flickpanel.updates.PanelRelease
+import kotlinx.coroutines.cancel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,6 +71,45 @@ import java.util.UUID
 
 class PanelUiSmokeTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun tappingNewTubeOpensTheSetupPinPrompt() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val preferences = "newtube-pin-test-${UUID.randomUUID()}"
+        val application = object : Application() {
+            init { attachBaseContext(context) }
+            override fun getSharedPreferences(name: String, mode: Int) = context.getSharedPreferences(preferences, mode)
+        }
+        val shortcut = TileSpec("app:io.github.aleixrodriala.arc", TileKind.APP, label = "NewTube")
+        PanelStore(application).save(PanelConfig(favourites = listOf(shortcut)))
+        // The dashboard only needs a configured marker to show the keypad.
+        assertTrue(application.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+            .putString("pin_hash", "configured").commit())
+        lateinit var model: PanelViewModel
+        instrumentation.runOnMainSync {
+            model = PanelViewModel(application, SavedStateHandle())
+            model.visible(true)
+        }
+        try {
+            compose.setContent {
+                val state = model.ui.collectAsState().value
+                PanelScreen(state, model, backup = { _ -> }, openInstallPermission = { _ -> }, offlineMaps = { error("Unused") })
+            }
+            compose.waitUntil(5_000) { model.ui.value.configured }
+            compose.onNodeWithContentDescription("Setup PIN required").assertIsDisplayed()
+            compose.onNodeWithText("NewTube").performClick()
+            compose.onNodeWithText("Open NewTube").assertIsDisplayed()
+            compose.onNodeWithText("Enter PIN").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Open NewTube").assertDoesNotExist()
+        } finally {
+            instrumentation.runOnMainSync {
+                model.visible(false)
+                model.viewModelScope.cancel()
+            }
+            context.deleteSharedPreferences(preferences)
+        }
+    }
 
     @Test fun dashboardBadgesLeadAndTheMusicTileOpensFromASingleTapTarget() {
         var opened = false
@@ -91,7 +138,7 @@ class PanelUiSmokeTest {
         assertTrue(opened)
     }
 
-    @Test fun gateTileStillOpensFromTheCardAndDisablesDuringMovement() {
+    @Test fun gateTileShowsStateAndOffersTheMatchingAction() {
         val attributes = JSONObject().put("device_class", "gate").put("supported_features", 11L)
         val live = mutableStateOf(Entity("cover.front_gate", "closed", attributes))
         var sent: CoverAction? = null
@@ -101,11 +148,16 @@ class PanelUiSmokeTest {
                     modifier = Modifier.width(200.dp).height(80.dp), accent = null, compact = true, move = { sent = it })
             }
         }
+        compose.onNodeWithText("Closed").assertIsDisplayed()
         compose.onNodeWithText("Front gate").performClick()
         assertEquals(CoverAction.OPEN, sent)
         compose.runOnIdle { live.value = live.value.copy(state = "opening") }
         compose.onNodeWithText("Front gate").assertIsNotEnabled()
         compose.onNodeWithText("Stop").assertDoesNotExist()
+        compose.runOnIdle { live.value = live.value.copy(state = "open") }
+        compose.onNodeWithText("Open").assertIsDisplayed()
+        compose.onNodeWithText("Front gate").performClick()
+        assertEquals(CoverAction.CLOSE, sent)
     }
 
     @Test fun sceneTitleStaysCenteredWithAStatusLineOnlyWhenNeeded() {
@@ -150,8 +202,9 @@ class PanelUiSmokeTest {
         assertTrue(!toggled)
     }
 
-    @Test fun calendarWeatherAndCompactTrendHaveTheSameHeaderInset() {
-        val sensor = Entity("sensor.outside", "21")
+    @Test fun compactTrendAlignsTheReadingBelowTheTitleAndKeepsTheHistoryChart() {
+        val sensor = Entity("sensor.house_power", "1.25", JSONObject().put("unit_of_measurement", "kW"))
+        val graph = GraphHistory(0, 2, listOf(GraphPoint(1, 1.2), GraphPoint(2, 1.25)))
         compose.setContent {
             PanelColors(PanelConfig().theme) {
                 Column {
@@ -160,8 +213,8 @@ class PanelUiSmokeTest {
                         expanded = false, wide = false, accent = null, open = {})
                     WeatherTile("Forecast", Entity("weather.home", "sunny"),
                         Modifier.width(230.dp).height(120.dp).testTag("weather"))
-                    GraphTile(TileSpec(sensor.id, TileKind.TREND), "Outside", sensor, Link.OFFLINE,
-                        history = null, loadHistory = { _, _ -> },
+                    GraphTile(TileSpec(sensor.id, TileKind.TREND), "House power", sensor, Link.ONLINE,
+                        history = TrendState(graph), loadHistory = { _, _ -> },
                         modifier = Modifier.width(230.dp).height(68.dp).testTag("trend"), compact = true)
                 }
             }
@@ -172,11 +225,16 @@ class PanelUiSmokeTest {
             return (title.left - tile.left) to (title.top - tile.top)
         }
         val (left, top) = titleInset("Calendar", "calendar")
-        for ((label, tag) in listOf("Forecast" to "weather", "Outside" to "trend")) {
-            val (otherLeft, otherTop) = titleInset(label, tag)
-            assertEquals(left, otherLeft, 1f)
-            assertEquals(top, otherTop, 1f)
-        }
+        val (weatherLeft, weatherTop) = titleInset("Forecast", "weather")
+        assertEquals(left, weatherLeft, 1f)
+        assertEquals(top, weatherTop, 1f)
+        val (trendLeft, _) = titleInset("House power", "trend")
+        assertTrue(trendLeft > left)
+        val title = compose.onNodeWithText("House power").fetchSemanticsNode().boundsInRoot
+        val reading = compose.onNodeWithText("1.25 kW").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(title.left, reading.left, 1f)
+        assertTrue(reading.top >= title.bottom)
+        compose.onNodeWithContentDescription("Last six hours").assertIsDisplayed()
     }
 
     @Test fun thermostatAndNumberButtonsShareTheSamePositionAndActionOrder() {

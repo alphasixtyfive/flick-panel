@@ -33,9 +33,18 @@ private val shortcutHeight = 64.dp
 private fun LayoutPreviewTile(tile: TileSpec, state: PanelUi, label: String, modifier: Modifier, compact: Boolean) {
     val entity = state.entity(tile.entity)
     val colors = MaterialTheme.colorScheme
-    val active = entity?.state == "on" && tile.kind in setOf(TileKind.TOGGLE, TileKind.SLIDER, TileKind.FAN)
-    val surface = tileContainerColour(tile.accent, active)
-    val icon = tile.icon?.symbol ?: if (tile.kind == TileKind.APP) Icons.Rounded.Apps else entityIcon(tile.entity.substringBefore('.'))
+    val domain = tile.entity.substringBefore('.')
+    val customIcon = tile.icon?.symbol
+    val appearance = when (tile.kind) {
+        TileKind.TOGGLE, TileKind.SLIDER, TileKind.FAN ->
+            powerAppearance(domain, entity?.state == "on", entity?.available == true, customIcon)
+        TileKind.COVER -> if (entity?.isGate == true) gateAppearance(entity, null, customIcon) else null
+        else -> null
+    }
+    val active = appearance?.accent != null && entity?.state in setOf("on", "open")
+    val surface = tileContainerColour(tile.accent ?: appearance?.accent, active)
+    val statusColor = controlStateColour(appearance?.accent, surface)
+    val icon = appearance?.icon ?: customIcon ?: if (tile.kind == TileKind.APP) Icons.Rounded.Apps else entityIcon(domain)
     val detail = when (tile.kind) {
         TileKind.COVER -> entity?.coverStatus()
         TileKind.SLIDER -> entity?.brightness?.let { "$it%" }
@@ -45,9 +54,9 @@ private fun LayoutPreviewTile(tile: TileSpec, state: PanelUi, label: String, mod
     }
     Surface(modifier, shape = panelCardShape, color = surface) {
         ControlTileContent(label, compact || tile.kind == TileKind.APP, badge = {
-            TileIconBadge(icon, surface, tileAccentColour(tile.accent, surface, colors.primary))
+            TileIconBadge(icon, surface, if (appearance != null) statusColor else tileAccentColour(tile.accent, surface, colors.primary))
         }) {
-            TileStatus(detail ?: tile.kind.label, maxLines = 1)
+            TileStatus(detail ?: tile.kind.label, maxLines = 1, color = statusColor)
         }
     }
 }

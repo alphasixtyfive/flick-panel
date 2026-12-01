@@ -81,22 +81,30 @@ internal fun GraphTile(
         if (compact) {
             Row(
                 Modifier.fillMaxSize().padding(
-                    start = tileContentPadding, end = tileContentPadding, top = informationTileVerticalPadding, bottom = 6.dp,
+                    horizontal = tileContentPadding, vertical = informationTileVerticalPadding,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f).align(Alignment.Top)) {
-                    InformationTileHeader(label, icon, colors.surfaceContainer, tile.accent)
-                    val summary = when {
-                        message == null -> displayValue(entity)
-                        entity?.available == true -> "$message · ${displayValue(entity)}"
-                        else -> message
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TileIconBadge(icon, colors.surfaceContainer, tileAccentColour(tile.accent, colors.surfaceContainer))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TileTitle(label, maxLines = 1)
+                        val reading = displayValue(entity)
+                        val summary = when {
+                            message == null -> reading
+                            entity?.available == true -> "$reading · $message"
+                            else -> message
+                        }
+                        TileStatus(summary, maxLines = 1)
                     }
-                    TileStatus(summary, maxLines = 1)
                 }
                 if (graph != null) {
-                    Sparkline(graph, accent, Modifier.weight(.55f).height(36.dp), updated.takeIf { message != null })
+                    Sparkline(graph, accent, Modifier.weight(.45f).height(36.dp), updated.takeIf { message != null })
                 }
                 if (retry) TrendRetry(label, state.refreshing) { loadHistory(tile.entity, true) }
             }

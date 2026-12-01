@@ -43,8 +43,10 @@ data class TileSpec(
     val vacuumMap: String? = null,
     val vacuumBattery: String? = null,
     val icon: TileIcon? = null,
+    val appPin: Boolean? = null,
 ) {
     internal val appPackage get() = entity.removePrefix("app:").takeIf { kind == TileKind.APP && validAppTarget(entity) }
+    internal val requiresAppPin get() = appPackage?.let { appPin ?: (it == "io.github.aleixrodriala.arc") } == true
 }
 
 internal data class RoomTilePreference(

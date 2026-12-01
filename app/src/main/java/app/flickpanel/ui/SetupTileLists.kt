@@ -108,7 +108,11 @@ internal fun FavouriteEditor(
                                 .padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
                                 Text(label, style = MaterialTheme.typography.bodyLarge,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(if (tile.wideOnTablet) "${tile.kind.label} · Wide" else tile.kind.label,
+                                Text(when {
+                                    tile.requiresAppPin -> "App · PIN required"
+                                    tile.wideOnTablet -> "${tile.kind.label} · Wide"
+                                    else -> tile.kind.label
+                                },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                             }
                             TileOptions(label, tile, edit = { edit(tile) }, resize = { resize(tile) }, remove = { remove(tile) })

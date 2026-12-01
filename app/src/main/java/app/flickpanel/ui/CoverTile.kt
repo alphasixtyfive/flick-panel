@@ -44,8 +44,9 @@ internal fun CoverTile(
     val status = if (online) pending ?: live?.coverStatus() ?: "Unavailable" else "Unavailable"
     if (entity?.isGate == true) {
         val action = if (online) live?.gateToggleAction(pending) else null
+        val appearance = gateAppearance(live.takeIf { online }, pending.takeIf { online }, icon)
         GateToggleTile(label, status, online && live?.state == "open", action, modifier, accent, compact,
-            icon ?: Icons.Rounded.Fence, move)
+            appearance, move)
         return
     }
     val showStop = online && (pending == CoverAction.STOP.progress || live?.canMoveCover(CoverAction.STOP, pending) == true)
@@ -79,11 +80,11 @@ internal fun CoverTile(
 @Composable
 private fun GateToggleTile(
     label: String, status: String, isOpen: Boolean, action: CoverAction?, modifier: Modifier,
-    accent: TileAccent?, compact: Boolean, icon: ImageVector, move: (CoverAction) -> Unit,
+    accent: TileAccent?, compact: Boolean, appearance: ControlStateAppearance, move: (CoverAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val usePrimary = isOpen && accent == null
-    val surface = tileContainerColour(accent, isOpen)
+    val surface = tileContainerColour(accent ?: appearance.accent, isOpen)
+    val statusColor = controlStateColour(appearance.accent, surface)
     Surface(
         onClick = { action?.let(move) },
         enabled = action != null,
@@ -94,16 +95,14 @@ private fun GateToggleTile(
         },
         shape = panelCardShape,
         color = surface,
-        contentColor = if (usePrimary) colors.onPrimaryContainer else colors.onSurface,
+        contentColor = colors.onSurface,
     ) {
         ControlTileContent(label, compact, regularPadding = 16.dp, badge = {
-            val tint = tileAccentColour(accent, surface, if (usePrimary) colors.onPrimaryContainer else colors.primary)
-            TileIconBadge(icon, surface, tint)
+            TileIconBadge(appearance.icon, surface, statusColor)
         }) {
-            val statusColor = if (usePrimary) colors.onPrimaryContainer else colors.onSurfaceVariant
             when {
                 compact -> CompactControlStatus(status, color = statusColor)
-                action != null -> TileValue(status, maxLines = 2)
+                action != null -> TileValue(status, maxLines = 2, color = statusColor)
                 else -> TileStatus(status, color = statusColor)
             }
         }

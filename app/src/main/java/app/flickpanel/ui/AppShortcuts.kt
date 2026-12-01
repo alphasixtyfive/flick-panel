@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowOutward
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -46,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
-import app.flickpanel.openPanelApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -121,7 +121,7 @@ internal fun AppPicker(added: Set<String>, onInput: () -> Unit, choose: (TileSpe
 }
 
 @Composable
-internal fun AppTile(tile: TileSpec, modifier: Modifier) {
+internal fun AppTile(tile: TileSpec, modifier: Modifier, open: (String) -> Unit) {
     val context = LocalContext.current
     val pkg = tile.appPackage ?: return
     val label = tile.label ?: pkg.substringAfterLast('.')
@@ -134,22 +134,16 @@ internal fun AppTile(tile: TileSpec, modifier: Modifier) {
     }
     val image = remember(icon) { icon?.asImageBitmap() }
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = {
-        try {
-            context.openPanelApp(pkg)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "$label is unavailable", Toast.LENGTH_SHORT).show()
-        } catch (_: SecurityException) {
-            Toast.makeText(context, "$label couldn't open", Toast.LENGTH_SHORT).show()
-        }
-    }, modifier = modifier, shape = panelCardShape, color = colors.surfaceContainer) {
+    val locked = tile.requiresAppPin
+    Surface(onClick = { open(pkg) }, modifier = modifier, shape = panelCardShape, color = colors.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = tileContentPadding, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (image != null) Image(image, null, Modifier.size(tileIconSize))
             else TileIconBadge(Icons.Rounded.Apps, colors.surfaceContainer, colors.primary)
             TileTitle(label, Modifier.weight(1f))
-            Icon(Icons.Rounded.ArrowOutward, "Open app", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.ArrowOutward,
+                if (locked) "Setup PIN required" else "Open app", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         }
     }
 }

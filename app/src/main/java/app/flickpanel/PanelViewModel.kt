@@ -228,16 +228,24 @@ internal class PanelViewModel(application: Application, private val savedState: 
     fun unlock(pin: String) {
         if (!_ui.value.unlocking) return
         val epoch = securityEpoch
+        val app = _ui.value.appUnlockPackage
         submitSettingsOperation {
             if (!validPin(pin)) throw HaProblem("Enter your 4 to 8 digit PIN")
             if (!withContext(Dispatchers.IO) { store.verify(pin) }) throw HaProblem("Incorrect setup PIN")
-            if (epoch == securityEpoch && foreground) openEditor(connection = unlockConnection)
+            if (epoch != securityEpoch || !foreground) return@submitSettingsOperation
+            if (app == null) openEditor(connection = unlockConnection)
+            else {
+                relock()
+                _ui.value.appShortcut(app)?.let { launchApp(app, _ui.value.label(it)) }
+            }
         }
     }
 
     fun cancelUnlock() {
-        _restorePreview.value = null
-        savedState.remove<Bundle>(pendingUpdateKey)
+        if (_ui.value.appUnlockPackage == null) {
+            _restorePreview.value = null
+            savedState.remove<Bundle>(pendingUpdateKey)
+        }
         relock()
     }
 
@@ -246,7 +254,8 @@ internal class PanelViewModel(application: Application, private val savedState: 
         unlockConnection = false
         setupIdle.cancel()
         resumedUpdate = null
-        _ui.update { it.copy(unlocking = false, editor = false, connectionEditor = false, reopeningUpdates = false, error = null) }
+        _ui.update { it.copy(unlocking = false, appUnlockPackage = null, editor = false, connectionEditor = false,
+            reopeningUpdates = false, error = null) }
         touch()
     }
 
@@ -868,9 +877,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
         val current = _ui.value
         if (command is PanelCommand.LaunchApp) {
             if (!current.acceptsRemoteCommands) return
-            if (current.config.favourites.none { it.appPackage == command.packageName }) return
-            runCatching { getApplication<Application>().openPanelApp(command.packageName) }
-                .onFailure { _ui.update { it.copy(error = "This app couldn't open") } }
+            requestAppLaunch(command.packageName)
             return
         }
         val next = current.remoteCommand(command, SystemClock.elapsedRealtime())
@@ -882,6 +889,26 @@ internal class PanelViewModel(application: Application, private val savedState: 
             (next.viewer is PanelViewer.Vacuum) != (current.viewer is PanelViewer.Vacuum)
         ) updateLiveSelection()
         if (next.showingDashboard) touch() else cancelIdle()
+    }
+
+    fun openApp(packageName: String) {
+        if (foreground && _ui.value.showingDashboard) requestAppLaunch(packageName)
+    }
+
+    private fun requestAppLaunch(packageName: String) {
+        val current = _ui.value
+        val shortcut = current.appShortcut(packageName) ?: return
+        if (!shortcut.requiresAppPin) {
+            launchApp(packageName, current.label(shortcut))
+        } else if (current.showingDashboard) {
+            cancelIdle()
+            _ui.update { it.copy(unlocking = true, appUnlockPackage = packageName, error = null) }
+        }
+    }
+
+    private fun launchApp(packageName: String, label: String) {
+        runCatching { getApplication<Application>().openPanelApp(packageName) }
+            .onFailure { _ui.update { it.copy(error = "$label couldn't open") } }
     }
 
     private fun updateSelection() {

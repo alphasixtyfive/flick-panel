@@ -75,7 +75,9 @@ internal fun tileAccentColour(
     }
 }
 
-internal fun accentInk(accent: TileAccent, surface: Color, fallback: Color, filledSurface: Color = surface): Color {
+internal fun accentInk(
+    accent: TileAccent, surface: Color, fallback: Color, filledSurface: Color = surface, minimumContrast: Float = 3f,
+): Color {
     val (light, dark) = when (accent) {
         TileAccent.BLUE -> Color(0xFF8AB8FF) to Color(0xFF1A5FAB)
         TileAccent.TEAL -> Color(0xFF65DBD0) to Color(0xFF006B64)
@@ -86,7 +88,7 @@ internal fun accentInk(accent: TileAccent, surface: Color, fallback: Color, fill
     }
     fun contrast(tint: Color) = minOf(contrastRatio(tint, surface), contrastRatio(tint, filledSurface))
     val best = if (contrast(light) >= contrast(dark)) light else dark
-    return if (contrast(best) >= 3f) best else fallback
+    return if (contrast(best) >= minimumContrast) best else fallback
 }
 
 internal fun contrastRatio(ink: Color, surface: Color): Float {

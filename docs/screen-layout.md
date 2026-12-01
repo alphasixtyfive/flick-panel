@@ -28,7 +28,7 @@ Use these rules when adding or updating a screen.
 
 | Screen | Header and footer |
 | --- | --- |
-| Favourites, Rooms and Cameras | Home, the clock, and dashboard tabs share the dashboard grid. Room names head the room content. Favourites uses page controls when its tiles need more space. |
+| Favourites, Rooms and Cameras | Home, the clock, and dashboard tabs share the dashboard grid. Room names head the room content. Favourites scrolls vertically and shows progress dots when its tiles extend below the screen. |
 | Vacuum | Title, status and Close share one row. The map and checklist stack below 600 dp, split evenly from 600 to 839 dp, and use a 70/30 split at 840 dp and above. The Rooms heading and Clean footer align with the checklist's outer edge. Clean stays visible while the room list scrolls. Selection changes the checkbox and fill colour while each row keeps its shape. |
 | Shopping list and tasks | Refresh and Close stay in the app bar. Writable lists put Add item in the footer. The item editor uses a dialog. |
 | Calendar and reader | A single app bar sits above width-capped, scrollable content. Calendar Refresh belongs in the app bar. |

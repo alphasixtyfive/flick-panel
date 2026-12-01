@@ -240,12 +240,14 @@ internal fun FormatPanel(format: TileFormat, state: PanelUi, model: PanelViewMod
     var readerAttribute by remember(format) { mutableStateOf(format.current?.readerAttribute) }
     var accent by remember(format) { mutableStateOf(format.current?.accent) }
     var customIcon by remember(format) { mutableStateOf(format.current?.icon) }
+    var appPin by remember(format) { mutableStateOf(format.current?.appPin) }
+    val protectedApp = appPin ?: (format.current?.requiresAppPin == true)
     Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
         Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = setupPadding, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val preview = state.entity(format.entity.id) ?: format.entity
             val example = when (kind) {
-                TileKind.APP -> "Open app"
+                TileKind.APP -> if (protectedApp) "Setup PIN required" else "Open app"
                 TileKind.ACTION -> if (confirmAction) "Confirm to run" else "Run"
                 TileKind.CAMERA -> if (showOnHome) "Favourites and camera gallery" else "Camera gallery"
                 TileKind.READER -> "Open full-screen reader"
@@ -263,6 +265,12 @@ internal fun FormatPanel(format: TileFormat, state: PanelUi, model: PanelViewMod
             TileNameField(label, format.entity.name) {
                 model.touch()
                 label = it
+            }
+            if (kind == TileKind.APP) {
+                SetupSwitchRow("Require setup PIN", "Ask before opening this app from Flick Panel", protectedApp) {
+                    model.touch()
+                    appPin = it
+                }
             }
             if (format.kinds.size > 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -360,6 +368,7 @@ internal fun FormatPanel(format: TileFormat, state: PanelUi, model: PanelViewMod
                     vacuumMap = vacuumMap.takeIf { kind == TileKind.VACUUM },
                     vacuumBattery = vacuumBattery.takeIf { kind == TileKind.VACUUM },
                     icon = customIcon.takeIf { kind.supportsIcon },
+                    appPin = appPin.takeIf { kind == TileKind.APP },
                 ))
             }, enabled = when (kind) {
                 TileKind.CAMERA -> validIntercom

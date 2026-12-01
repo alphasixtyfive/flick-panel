@@ -41,6 +41,7 @@ internal data class PanelUi(
     val keepAwakeOverride: Boolean? = null,
     val viewer: PanelViewer? = null,
     val unlocking: Boolean = false,
+    val appUnlockPackage: String? = null,
     val editor: Boolean = false,
     val connectionEditor: Boolean = false,
     val reopeningUpdates: Boolean = false,
@@ -76,6 +77,7 @@ internal data class PanelUi(
     fun entity(id: String) = entities[id] ?: catalogue.entity(id)
     fun entityName(id: String) = entity(id)?.name ?: id.substringAfter('.').replace('_', ' ')
     fun label(spec: TileSpec) = spec.label ?: entityName(spec.entity)
+    fun appShortcut(packageName: String) = config.favourites.firstOrNull { it.appPackage == packageName }
 
     fun wakeDisplay(): PanelUi {
         if (!configured || (!clock && !screenBlank) || editor || unlocking || hasViewer) return this

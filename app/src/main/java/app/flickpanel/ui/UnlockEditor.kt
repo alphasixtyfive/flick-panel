@@ -47,6 +47,9 @@ private val keypadWidth = 322.dp
 
 @Composable
 internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -> Unit) {
+    val app = state.appUnlockPackage?.let(state::appShortcut)
+    val title = if (app == null) "Unlock setup" else "Open ${state.label(app)}"
+    val action = if (app == null) "Unlock" else "Open app"
     var pin by remember { mutableStateOf("") }
     val submit = {
         val submitted = pin
@@ -69,8 +72,8 @@ internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -
                         horizontalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 32.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 22.dp)) {
-                            PinPrompt(pin.length, state.error)
-                            PinActions(state.busy, pin.length >= 4, cancel, submit)
+                            PinPrompt(title, pin.length, state.error)
+                            PinActions(action, state.busy, pin.length >= 4, cancel, submit)
                         }
                         PinKeys(pin.length, state.busy, if (compact) 48.dp else 52.dp, { pin += it },
                             { pin = pin.dropLast(1) }, Modifier.weight(1f), compact = compact)
@@ -80,10 +83,10 @@ internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -
                         horizontal = if (compact) 18.dp else 28.dp, vertical = if (compact) 16.dp else 32.dp,
                     ), verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        PinPrompt(pin.length, state.error)
+                        PinPrompt(title, pin.length, state.error)
                         PinKeys(pin.length, state.busy, if (compact) 48.dp else 62.dp, { pin += it }, { pin = pin.dropLast(1) },
                             Modifier.widthIn(max = keypadWidth).fillMaxWidth(), compact = compact)
-                        PinActions(state.busy, pin.length >= 4, cancel, submit, Modifier.widthIn(max = keypadWidth))
+                        PinActions(action, state.busy, pin.length >= 4, cancel, submit, Modifier.widthIn(max = keypadWidth))
                     }
                 }
             }
@@ -92,10 +95,10 @@ internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -
 }
 
 @Composable
-private fun PinPrompt(length: Int, error: String?) {
+private fun PinPrompt(title: String, length: Int, error: String?) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Unlock setup", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center)
         Box(Modifier.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
             Text(if (length == 0) "Enter PIN" else "•".repeat(length),
@@ -139,12 +142,14 @@ private fun PinKeys(
 }
 
 @Composable
-private fun PinActions(busy: Boolean, valid: Boolean, cancel: () -> Unit, submit: () -> Unit, modifier: Modifier = Modifier) {
+private fun PinActions(action: String, busy: Boolean, valid: Boolean, cancel: () -> Unit, submit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
         Button(onClick = submit, enabled = valid && !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (busy) "Checking…" else "Unlock")
+            Text(if (busy) "Checking…" else action)
         }
     }
 }

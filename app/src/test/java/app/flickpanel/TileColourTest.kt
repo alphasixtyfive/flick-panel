@@ -28,10 +28,12 @@ class TileColourTest {
                 assertTrue("Active $accent has more emphasis",
                     contrastRatio(active, surface) > contrastRatio(resting, surface))
                 val icon = accentInk(accent, resting, label, filledSurface = active)
+                val status = accentInk(accent, resting, secondary, filledSurface = active, minimumContrast = 4.5f)
                 for (container in listOf(resting, active)) {
                     assertTrue("$accent icon contrast", contrastRatio(icon, container) >= 3f)
                     assertTrue("$accent label contrast", contrastRatio(label, container) >= 4.5f)
                     assertTrue("$accent status contrast", contrastRatio(secondary, container) >= 4.5f)
+                    assertTrue("$accent coloured status contrast", contrastRatio(status, container) >= 4.5f)
                     val badge = tileIconColours(container, icon)
                     assertEquals(icon, badge.ink)
                     assertTrue("$accent badge icon contrast", contrastRatio(badge.ink, badge.circle) >= 3f)

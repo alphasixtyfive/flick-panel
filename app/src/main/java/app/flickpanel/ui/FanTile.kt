@@ -1,7 +1,5 @@
 package app.flickpanel.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,7 +19,7 @@ internal fun FanTile(
     val turnOn = live?.state != "on"
     val step = live?.attributes?.optDouble("percentage_step")?.takeIf { it in 1.0..100.0 }?.roundToInt() ?: 5
     LevelTile(
-        label, entity, entity?.fanSpeed, pending, ready, icon ?: Icons.Rounded.Air, modifier,
+        label, entity, entity?.fanSpeed, pending, ready, icon, modifier,
         toggle = live?.takeIf { it.fanPowerService(turnOn) != null }?.let { { model.fanPower(it.id, turnOn) } },
         setLevel = live?.takeIf { it.canSetFanSpeed }?.let { { level -> model.setFanSpeed(it.id, level) } },
         accent = accent,

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -63,6 +64,7 @@ import app.flickpanel.PanelUi
 import app.flickpanel.config.CameraAction
 import app.flickpanel.config.CameraActionIcon
 import app.flickpanel.config.CameraActionKind
+import app.flickpanel.config.TileAccent
 import app.flickpanel.config.defaultCameraActionLabel
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.cameraActionKind
@@ -71,6 +73,7 @@ import app.flickpanel.ha.cameraActionReady
 private val cameraHeaderControlSize = 48.dp
 private val cameraStatusSurface = Color(0xee16212a)
 private val cameraLiveColour = Color(0xff77e3ad)
+private val viewerMuted = Color(0xffb5bfc9)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -164,14 +167,17 @@ internal fun IntercomTalkButton(talking: Boolean, live: Boolean, retry: Boolean,
 @Composable
 private fun CameraActionButton(action: CameraAction, state: PanelUi, compact: Boolean, run: () -> Unit) {
     val control = cameraActionPresentation(action, state)
-    val colors = MaterialTheme.colorScheme
+    val accent = control.accent
+    val background = if (accent == null) viewerSurface
+    else tonedTileContainer(accent, viewerSurface, Color.White, viewerMuted, active = true)
     ViewerAction(
-        control.label, cameraActionSymbol(action.icon, action.entity), run, compact,
+        control.label, control.icon, run, compact,
         enabled = control.enabled,
         status = control.status,
         pending = control.pending,
-        background = if (control.selected) colors.secondaryContainer else viewerSurface,
-        foreground = if (control.selected) colors.onSecondaryContainer else Color.White,
+        background = background,
+        foreground = if (accent == null) Color.White else accentInk(accent, background, Color.White),
+        statusColor = if (accent == null) viewerMuted else accentInk(accent, viewerSurface, viewerMuted, minimumContrast = 4.5f),
     )
 }
 
@@ -190,6 +196,9 @@ private fun CameraActionsMenu(actions: List<CameraAction>, state: PanelUi, runAc
                             control.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     },
+                    leadingIcon = control.icon?.let { symbol ->
+                        { Icon(symbol, null, tint = controlStateColour(control.accent, MaterialTheme.colorScheme.surfaceContainer)) }
+                    },
                     onClick = {
                         expanded = false
                         runAction(action.entity)
@@ -202,26 +211,36 @@ private fun CameraActionsMenu(actions: List<CameraAction>, state: PanelUi, runAc
 }
 
 private data class CameraActionPresentation(
-    val label: String, val status: String?, val enabled: Boolean, val pending: Boolean, val selected: Boolean,
+    val label: String, val status: String?, val enabled: Boolean, val pending: Boolean,
+    val icon: ImageVector?, val accent: TileAccent?,
 )
 
 private fun cameraActionPresentation(action: CameraAction, state: PanelUi): CameraActionPresentation {
     val entity = state.entities[action.entity]
-    val pending = state.pending[action.entity]
+    val pending = state.pending[action.entity].takeIf { state.link == Link.ONLINE }
     val kind = entity?.cameraActionKind
     val available = state.link == Link.ONLINE && entity?.available == true && kind != null
     val enabled = available && pending == null && entity?.cameraActionReady == true
-    val selected = kind == CameraActionKind.TOGGLE && entity?.state == "on"
+    val on = entity?.state == "on"
+    val fallbackIcon = cameraActionSymbol(action.icon, action.entity)
+    val configuredIcon = fallbackIcon.takeUnless { action.icon == CameraActionIcon.AUTOMATIC }
+    val appearance = when (kind) {
+        CameraActionKind.OPEN_GATE -> gateAppearance(entity.takeIf { available }, pending, configuredIcon)
+        CameraActionKind.TOGGLE -> powerAppearance(action.entity.substringBefore('.'), on, available, configuredIcon)
+        else -> null
+    }
+    val icon = if (action.icon == CameraActionIcon.TEXT_ONLY) null
+    else appearance?.icon ?: fallbackIcon
     val name = entity?.name ?: action.entity.substringAfter('.').replace('_', ' ')
     val label = action.label ?: defaultCameraActionLabel(action.entity, name)
     val status = when {
         pending != null -> pending
         !available -> "Unavailable"
         kind == CameraActionKind.OPEN_GATE -> entity?.coverStatus()
-        kind == CameraActionKind.TOGGLE -> if (selected) "On" else "Off"
+        kind == CameraActionKind.TOGGLE -> if (on) "On" else "Off"
         else -> null
     }
-    return CameraActionPresentation(label, status, enabled, pending != null, selected)
+    return CameraActionPresentation(label, status, enabled, pending != null, icon, appearance?.accent)
 }
 
 @Composable
@@ -236,6 +255,7 @@ private fun ViewerAction(
     pending: Boolean = false,
     background: Color,
     foreground: Color,
+    statusColor: Color = viewerMuted,
 ) {
     val primarySize = if (compact) 64.dp else 72.dp
     val diameter = if (primary) primarySize else primarySize - 8.dp
@@ -243,7 +263,7 @@ private fun ViewerAction(
     val captionStyle = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
     val caption = icon != null || pending
     val container = if (enabled) background else viewerSurface
-    val content = if (enabled) foreground else Color(0xffb5bfc9)
+    val content = if (enabled) foreground else viewerMuted
     Surface(
         onClick = tap,
         enabled = enabled,
@@ -272,9 +292,14 @@ private fun ViewerAction(
             }
             if (caption) {
                 Text(label, Modifier.padding(top = 4.dp, bottom = 3.dp),
-                    color = if (enabled) Color.White else Color(0xffb5bfc9),
+                    color = if (enabled) Color.White else viewerMuted,
                     style = captionStyle, textAlign = TextAlign.Center,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (status != null) {
+                Text(status, Modifier.background(viewerSurface, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
+                    .clearAndSetSemantics {}, color = statusColor, style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

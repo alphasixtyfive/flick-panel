@@ -2,8 +2,6 @@ package app.flickpanel.ui
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -30,31 +28,31 @@ internal fun BrightnessTile(
     accent: TileAccent?,
     icon: ImageVector? = null,
 ) = LevelTile(
-    label, entity, entity?.brightness, pending, enabled, icon ?: Icons.Rounded.Lightbulb, modifier,
+    label, entity, entity?.brightness, pending, enabled, icon, modifier,
     toggle = live?.let { { model.toggle(it, entity?.state != "on") } },
     setLevel = live?.let { { level -> model.dim(it, level) } },
     adjust = entity?.let { { model.openLight(it.id) } },
     accent = accent,
-    adjustIcon = icon,
 )
 
 @Composable
 internal fun LevelTile(
     label: String, entity: Entity?, reportedLevel: Int?, pending: String?, enabled: Boolean,
-    icon: ImageVector, modifier: Modifier, toggle: (() -> Unit)?, setLevel: ((Int) -> Unit)?,
-    adjust: (() -> Unit)? = null, accent: TileAccent? = null, step: Int = 5, adjustIcon: ImageVector? = null,
+    icon: ImageVector?, modifier: Modifier, toggle: (() -> Unit)?, setLevel: ((Int) -> Unit)?,
+    adjust: (() -> Unit)? = null, accent: TileAccent? = null, step: Int = 5,
 ) {
     val colors = MaterialTheme.colorScheme
     val preview = remember(entity?.id) { mutableStateOf<Int?>(null) }
     val draggingLevel = preview.value
     val on = entity?.state == "on"
-    val active = on && (enabled || pending != null)
-    val surface = tileContainerColour(accent.takeIf { active })
-    val fill = tileContainerColour(accent, active = true)
+    val power = powerAppearance(entity?.domain.orEmpty(), on, enabled || pending != null, icon)
+    val activeAccent = accent ?: TileAccent.GREEN
+    val surface = tileContainerColour(activeAccent.takeIf { power.accent != null })
+    val fill = tileContainerColour(activeAccent, active = true)
     val level = if (enabled || pending != null) {
         draggingLevel ?: pending?.removeSuffix("%")?.toIntOrNull() ?: reportedLevel
     } else null
-    val filledLevel = level?.takeIf { active || draggingLevel != null || pending != null } ?: 0
+    val filledLevel = level?.takeIf { power.accent != null || draggingLevel != null || pending != null } ?: 0
     val status = when {
         draggingLevel != null -> "$draggingLevel%"
         pending != null -> pending
@@ -76,11 +74,11 @@ internal fun LevelTile(
         color = surface,
         contentColor = colors.onSurface,
     ) {
-        val tint = tileAccentColour(accent, surface, filledSurface = fill)
+        val tint = controlStateColour(power.accent, surface, fill)
         ControlTileContent(label, compact = true, modifier = Modifier.tileFill(filledLevel / 100f, fill), badge = {
-            ControlTileBadge(label, icon, surface, tint, adjust, enabled, adjustIcon)
+            ControlTileBadge(label, power.icon, surface, tint, adjust, enabled)
         }) {
-            CompactControlStatus(status, color = if (enabled && pending == null) colors.onSurface else colors.onSurfaceVariant)
+            CompactControlStatus(status, color = tint)
         }
     }
 }

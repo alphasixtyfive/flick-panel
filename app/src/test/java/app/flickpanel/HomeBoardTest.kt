@@ -3,9 +3,9 @@ package app.flickpanel
 import androidx.compose.ui.unit.dp
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
+import app.flickpanel.ui.HomeScrollPosition
 import app.flickpanel.ui.homeBands
-import app.flickpanel.ui.homePages
-import app.flickpanel.ui.homePagerHeight
+import app.flickpanel.ui.homeScrollPosition
 import app.flickpanel.ui.homeTileGroups
 import app.flickpanel.ui.tileGap
 import org.junit.Assert.assertEquals
@@ -29,29 +29,30 @@ class HomeBoardTest {
         (1..6).map { TileSpec("person.profile_$it", TileKind.PERSON) }
 
     @Test
-    fun landscapeTabletFitsTheKitchenLayoutOnOnePage() {
+    fun landscapeTabletFitsTheKitchenLayoutWithoutScrolling() {
         val groups = homeTileGroups(tiles, 4, compact = true, resizeTiles = true)
         val gates = setOf("cover.front", "cover.back")
-        val page = homePages(homeBands(groups, 1f, 620.dp, gateIds = gates), 620.dp).single()
-        assertEquals(4, page.first().lanes.single().single().tiles.size)
-        assertEquals(128.dp, page.first().height)
-        assertEquals(2, page[1].lanes.size)
-        val peopleLane = page[1].lanes.last()
+        val bands = homeBands(groups, 1f, 620.dp, gateIds = gates)
+        assertEquals(4, bands.first().lanes.single().single().tiles.size)
+        assertEquals(128.dp, bands.first().height)
+        assertEquals(2, bands[1].lanes.size)
+        val peopleLane = bands[1].lanes.last()
         assertEquals(gates, peopleLane.first().tiles.map(TileSpec::entity).toSet())
         assertTrue(peopleLane.drop(1).all { it.height < 86.dp })
-        val shown = page.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
+        val shown = bands.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
         assertEquals(tiles.size, shown.size)
         assertEquals(tiles.toSet(), shown.toSet())
-        assertEquals(1, homePages(homeBands(groups, 1f, 573.dp, gateIds = gates), 573.dp).size)
+        val content = homeBands(groups, 1f, 573.dp, gateIds = gates)
+        val height = content.sumOf { it.height.value.toInt() } + (content.size - 1) * tileGap.value.toInt()
+        assertEquals(HomeScrollPosition(0, 0), homeScrollPosition(height, 573, 0))
     }
 
     @Test
-    fun shortLandscapeShowsTheFourPrimaryKitchenControlsOnItsFirstPage() {
+    fun shortLandscapeKeepsThePrimaryKitchenControlsAtTheTop() {
         val height = 249.dp
         val groups = homeTileGroups(tiles, 2, compact = false, resizeTiles = true, inlineGraph = true)
-        val pages = homePages(homeBands(groups, 1f, height), height)
-        assertEquals(7, pages.size)
-        assertEquals(tiles.take(4), pages.first().flatMap { it.lanes.flatten().flatMap { row -> row.tiles } })
+        val bands = homeBands(groups, 1f, height)
+        assertEquals(tiles.take(4), bands.take(2).flatMap { it.lanes.flatten().flatMap { row -> row.tiles } })
         assertEquals(TileKind.TREND, groups.shortcuts.last().kind)
     }
 
@@ -61,43 +62,42 @@ class HomeBoardTest {
         val groups = homeTileGroups(favourites, 4, compact = true, resizeTiles = true)
         val gates = setOf("cover.front", "cover.back")
         val height = 609.dp
-        val page = homePages(homeBands(groups, 1f, height, gateIds = gates), height).single()
+        val bands = homeBands(groups, 1f, height, gateIds = gates)
 
-        assertEquals(favourites.take(4), page.first().lanes.single().single().tiles)
-        assertEquals(80.dp, page.first().height)
-        val (entry, household) = page[1].lanes
+        assertEquals(favourites.take(4), bands.first().lanes.single().single().tiles)
+        assertEquals(80.dp, bands.first().height)
+        val (entry, household) = bands[1].lanes
         assertEquals("camera.front", entry.first().tiles.single().entity)
         assertEquals(2, entry.first().columns)
         assertEquals(gates, entry.last().tiles.map(TileSpec::entity).toSet())
         assertEquals(80.dp, entry.last().height)
         assertTrue(household.first().expandedAgenda)
         assertTrue(household.drop(1).all { it.tiles.size == 2 && it.height >= 64.dp })
-        val shown = page.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
+        val shown = bands.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
         assertEquals(favourites.size, shown.size)
         assertEquals(favourites.toSet(), shown.toSet())
     }
 
     @Test
-    fun tinyDashboardKeepsAllTilesOnOneScrollSurfaceWithoutASeparatePager() {
+    fun narrowWindowsAndLargeTextKeepEveryTileInTheScrollSurface() {
         val groups = homeTileGroups(tiles, 2, compact = false, resizeTiles = true, inlineGraph = true)
         val height = 108.dp
         val bands = homeBands(groups, 1f, height)
         assertTrue(bands.first().height <= height)
-        assertEquals(bands, homePages(bands, height).single())
+        val scaled = homeBands(groups, 1.3f, height)
+        assertTrue(scaled.first().height > height)
+        val shown = scaled.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
+        assertEquals(tiles.size, shown.size)
+        assertEquals(tiles.toSet(), shown.toSet())
     }
 
     @Test
-    fun narrowWindowsReserveSpaceForPageButtonsAndKeepEveryTile() {
-        val groups = homeTileGroups(tiles, 2, compact = false, resizeTiles = true)
-        val height = 400.dp
-        val pages = homePages(homeBands(groups, 1.3f, height), height)
-        assertTrue(pages.size > 1)
-        for (page in pages) {
-            val used = page.fold(tileGap * (page.size - 1)) { sum, band -> sum + band.height }
-            assertTrue(used + homePagerHeight <= height)
-        }
-        val shown = pages.flatten().flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
-        assertEquals(tiles.size, shown.size)
-        assertEquals(tiles.toSet(), shown.toSet())
+    fun scrollDotsAppearOnlyOnOverflowAndTrackTheMeasuredViewport() {
+        assertEquals(HomeScrollPosition(0, 0), homeScrollPosition(500, 0, 0))
+        assertEquals(HomeScrollPosition(0, 0), homeScrollPosition(500, 500, 0))
+        assertEquals(HomeScrollPosition(2, 0), homeScrollPosition(501, 500, 0))
+        assertEquals(HomeScrollPosition(2, 1), homeScrollPosition(501, 500, 1))
+        assertEquals(HomeScrollPosition(3, 1), homeScrollPosition(1300, 500, 400))
+        assertEquals(HomeScrollPosition(5, 4), homeScrollPosition(4000, 500, 3500))
     }
 }

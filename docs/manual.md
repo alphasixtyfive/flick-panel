@@ -17,7 +17,7 @@ Tap the **Settings** gear in the top-right corner, enter the setup PIN, and open
 
 ## Favourites and rooms
 
-Choose **Add tile** in setup and search by entity name, ID, or room. Choose a tile format and optionally give it a shorter label. **Standard** and **Wide** set its size in the grid. Choose **Accent** on supported tiles to tint the tile and its icon, or to colour a graph line. **Theme** follows the panel's colours. To reorder a tile, drag its handle or tap the handle to move it one place. Use the tile menu to resize or remove it. **Undo removal** is available before saving. Tap **Preview layout** to see your draft on the full dashboard and check which tiles fit on the first page. Close the preview to keep editing.
+Choose **Add tile** in setup and search by entity name, ID, or room. Choose a tile format and optionally give it a shorter label. **Standard** and **Wide** set its size in the grid. Choose **Accent** on supported tiles to tint the tile and its icon, or to colour a graph line. **Theme** follows the panel's colours. To reorder a tile, drag its handle or tap the handle to move it one place. Use the tile menu to resize or remove it. **Undo removal** is available before saving. Tap **Preview layout** to see your draft on the full dashboard and check which tiles are visible at a glance. Close the preview to keep editing.
 
 Under **Rooms**, choose which Home Assistant areas to show and set their order. Open a room to hide, show, resize, rename, recolour, or reorder controls. A custom name applies to that room. Use **Find a hidden control** to search by name, entity ID, or type. A room can show up to 32 controls. If the room is full, tap **Replace** beside the control you want and choose which visible control it should take the place of. Use **Switch** or **Dimmer** for dimmable lights. **Use automatic layout** restores that room's defaults. **Heating controls** determines whether assigned thermostats appear in rooms.
 
@@ -26,9 +26,11 @@ A button with a linked **Status timer** shows the remaining time and a progress 
 Choose **Icon** when editing a tile in Favourites or a room, then browse or search the built-in symbols. **Automatic** uses Flick Panel's default for that control.
 
 Wide displays show the room list beside the tiles. On a small display, tap the room name to choose another room.
-On very short screens, Favourites uses one scrollable board so the alert and navigation leave space for the tiles.
+Swipe up in Favourites to see more tiles when they extend below the screen. The dots along the right edge show how far you have scrolled.
 
 To pin an installed app, choose **Add tile** and tap **Apps** in the header. Open **Panel → Android Home app** in setup to make Flick Panel the launcher on a dedicated tablet. The Android Home gesture brings you back after using another app.
+
+Edit an app tile in **Setup → Favourites** and turn on **Require setup PIN** to ask for your existing PIN each time Flick Panel opens that shortcut. NewTube shortcuts start with PIN protection. This also applies to launch requests from Home Assistant when the dashboard is showing.
 
 ### Example kitchen layout
 

@@ -1,15 +1,19 @@
 package app.flickpanel.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,7 +84,7 @@ private fun TileContent(
     val icon = tile.icon?.symbol
     when (tile.kind) {
         TileKind.TOGGLE, TileKind.ACTION -> {
-            val on = entity?.state == "on"
+            val on = live?.state == "on"
             val adjust = if (entity?.canDim == true) ({ model.openLight(tile.entity) }) else null
             ToggleActionTile(tile, label, on, status, pending, available, reduceMotion, modifier, adjust, compactControls) {
                 live?.let { if (tile.kind == TileKind.ACTION) model.action(it) else model.toggle(it, !on) }
@@ -120,7 +124,7 @@ private fun TileContent(
         TileKind.VALUE -> ValueTile(label, entity, link, modifier, tile.accent, icon)
         TileKind.PERCENTAGE -> PercentageTile(label, entity, link, modifier, tile.accent, icon)
         TileKind.TREND -> GraphTile(tile, label, entity, link, history, model::loadGraph, modifier, compactHistory)
-        TileKind.APP -> AppTile(tile, modifier)
+        TileKind.APP -> AppTile(tile, modifier, model::openApp)
         TileKind.CAMERA -> Unit
     }
 }
@@ -185,11 +189,15 @@ internal fun InformationTileHeader(
 @Composable
 internal fun ControlTileBadge(
     label: String, icon: ImageVector, surface: Color, tint: Color,
-    adjust: (() -> Unit)?, enabled: Boolean, adjustIcon: ImageVector?,
+    adjust: (() -> Unit)?, enabled: Boolean,
 ) {
     if (adjust == null) TileIconBadge(icon, surface, tint)
     else IconButton(onClick = adjust, enabled = enabled, modifier = Modifier.size(tileIconSize)) {
-        TileIconBadge(adjustIcon ?: Icons.Rounded.Tune, surface, tint, description = "Adjust $label")
+        Box {
+            TileIconBadge(icon, surface, tint, description = "Adjust $label")
+            Icon(Icons.Rounded.Tune, null, Modifier.align(Alignment.BottomEnd).size(16.dp)
+                .background(surface, CircleShape).padding(2.dp), tint = tint)
+        }
     }
 }
 
@@ -209,9 +217,11 @@ internal fun TileStatus(
 }
 
 @Composable
-internal fun TileValue(text: String, modifier: Modifier = Modifier, prominent: Boolean = false, maxLines: Int = 1) {
+internal fun TileValue(
+    text: String, modifier: Modifier = Modifier, prominent: Boolean = false, maxLines: Int = 1, color: Color = Color.Unspecified,
+) {
     val typography = MaterialTheme.typography
     val style = if (prominent) typography.headlineSmall else typography.titleLarge
-    Text(text, modifier, style = style.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "'tnum'"),
+    Text(text, modifier, color = color, style = style.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "'tnum'"),
         maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }

@@ -1,32 +1,28 @@
 package app.flickpanel.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -50,44 +46,48 @@ internal fun Favourites(
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val fontScale = LocalDensity.current.fontScale
+            val density = LocalDensity.current
+            val fontScale = density.fontScale
             val height = maxHeight
             val inlineGraph = columns == 4 || height < 300.dp && maxWidth >= 560.dp * fontScale.coerceAtLeast(1f)
             val groups = remember(tiles, columns, inlineGraph) {
                 homeTileGroups(tiles, columns, compact = columns == 4, resizeTiles = true, inlineGraph = inlineGraph)
             }
             val gates = if (columns == 4) {
-                tiles.asSequence().filter { it.kind == TileKind.COVER && state.entity(it.entity)?.isGate == true }
+                tiles.asSequence().filter {
+                    it.kind == TileKind.COVER &&
+                        (state.catalogue.entity(it.entity)?.isGate == true || state.entities[it.entity]?.isGate == true)
+                }
                     .map(TileSpec::entity).toSet()
             } else emptySet()
-            val pages = remember(groups, height, fontScale, gates) {
-                homePages(homeBands(groups, fontScale, height, gates), height)
+            val bands = remember(groups, height, fontScale, gates) {
+                homeBands(groups, fontScale, height, gates)
             }
-            if (pages.isEmpty()) return@BoxWithConstraints
-            var requestedPage by rememberSaveable { mutableIntStateOf(0) }
-            val current = requestedPage.coerceIn(pages.indices)
-            LaunchedEffect(pages.size) { requestedPage = current }
-            val showPager = pages.size > 1
-            val boardHeight = if (showPager) (height - homePagerHeight).coerceAtLeast(0.dp) else height
-            val page = pages[current]
-            Column(Modifier.fillMaxSize()) {
-                key(current) {
-                    val board = Modifier.weight(1f).fillMaxWidth()
-                    if (homePageHeight(page) > boardHeight) {
-                        LazyColumn(board, verticalArrangement = Arrangement.spacedBy(tileGap)) {
-                            items(page, key = { it.lanes.first().first().tiles.first().entity }) { band ->
-                                FavouriteBand(band, groups, state, model, preview)
-                            }
-                        }
-                    } else {
-                        Column(board, verticalArrangement = Arrangement.spacedBy(tileGap)) {
-                            for (band in page) key(band.lanes.first().first().tiles.first().entity) {
-                                FavouriteBand(band, groups, state, model, preview)
-                            }
+            val scroll = rememberLazyListState()
+            val offsets = remember(bands, density) {
+                with(density) {
+                    val gap = tileGap.roundToPx()
+                    IntArray(bands.size + 1).apply {
+                        bands.forEachIndexed { index, band ->
+                            this[index + 1] = this[index] + band.height.roundToPx() +
+                                if (index < bands.lastIndex) gap else 0
                         }
                     }
                 }
-                if (showPager) FavouritesPager(current, pages.size) { requestedPage = it }
+            }
+            val dots by remember(scroll, offsets) {
+                derivedStateOf {
+                    val offset = offsets.getOrElse(scroll.firstVisibleItemIndex) { 0 } + scroll.firstVisibleItemScrollOffset
+                    homeScrollPosition(offsets.last(), scroll.layoutInfo.viewportSize.height, offset)
+                }
+            }
+            LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(tileGap)) {
+                items(bands, key = { it.lanes.first().first().tiles.first().entity }) { band ->
+                    FavouriteBand(band, groups, state, model, preview)
+                }
+            }
+            if (dots.count > 0) {
+                FavouritesScrollDots(dots, Modifier.align(Alignment.CenterEnd).offset(x = 10.dp))
             }
         }
     }
@@ -112,18 +112,16 @@ private fun FavouriteBand(
 }
 
 @Composable
-private fun FavouritesPager(page: Int, count: Int, select: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().height(homePagerHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+private fun FavouritesScrollDots(position: HomeScrollPosition, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FilledTonalIconButton(onClick = { select(page - 1) }, enabled = page > 0, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Previous favourites page")
-        }
-        Text("${page + 1} of $count", style = MaterialTheme.typography.labelLarge)
-        FilledTonalIconButton(onClick = { select(page + 1) }, enabled = page + 1 < count, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Next favourites page")
+        repeat(position.count) { index ->
+            val color = if (index == position.active) colors.primary else colors.onSurfaceVariant.copy(alpha = .55f)
+            Box(Modifier.size(5.dp).background(color, CircleShape))
         }
     }
 }
