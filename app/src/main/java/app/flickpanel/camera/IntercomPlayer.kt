@@ -32,8 +32,10 @@ import org.webrtc.RtpTransceiver.RtpTransceiverInit
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -49,6 +51,15 @@ internal suspend fun playIntercom(
     onMicrophone: (active: Boolean) -> Unit,
     onMicrophoneError: () -> Unit,
 ): Nothing = coroutineScope {
+    val videoSession = SystemClock.elapsedRealtime()
+    val lastFrameNanos = AtomicLong(0)
+    val videoSink = VideoSink { frame ->
+        val previous = lastFrameNanos.getAndSet(frame.timestampNs)
+        if (previous > 0 && previous - frame.timestampNs >= 250_000_000) {
+            Log.i("FlickPanelCamera", "webrtc_frame_back_ms=${(previous - frame.timestampNs) / 1_000_000} session=$videoSession")
+        }
+        renderer.onFrame(frame)
+    }
     WebRtcRuntime.initialize(context)
     val egl = EglBase.create()
     val rendered = CompletableDeferred<Unit>()
@@ -119,7 +130,7 @@ internal suspend fun playIntercom(
                             is CameraSignal.Answer -> if (!answerReady.isCompleted) {
                                 connection.applyAnswer(message.sdp)
                                 video = connection.receivers.firstNotNullOfOrNull { it.track() as? VideoTrack }
-                                video?.addSink(renderer)
+                                video?.addSink(videoSink)
                                 pending.forEach(connection::addIceCandidate)
                                 pending.clear()
                                 answerReady.complete(Unit)
@@ -146,6 +157,7 @@ internal suspend fun playIntercom(
             val hasAudio = speaker?.currentDirection in receiveDirections
             val canTalk = outgoing?.currentDirection in sendDirections
             if (outgoing != null && canTalk) microphone = CameraMicrophone(connection, rtc, outgoing.sender)
+            Log.i("FlickPanelCamera", "webrtc_video_started session=$videoSession")
             onLive(hasAudio, canTalk)
             launch {
                 for (ignored in audioErrors) {
@@ -161,7 +173,13 @@ internal suspend fun playIntercom(
                 if (state.talk && !mic.active) {
                     val start = SystemClock.elapsedRealtime()
                     if (mic.start()) {
-                        Log.i("FlickPanelCamera", "microphone_attach_ms=${SystemClock.elapsedRealtime() - start}")
+                        val timestamp = lastFrameNanos.get()
+                        Log.i("FlickPanelCamera", "microphone_attach_ms=${SystemClock.elapsedRealtime() - start} session=$videoSession")
+                        launch {
+                            delay(1_000)
+                            val advance = (lastFrameNanos.get() - timestamp) / 1_000_000
+                            Log.i("FlickPanelCamera", "webrtc_talk_frame_advance_ms=$advance session=$videoSession")
+                        }
                         onMicrophone(true)
                     } else onMicrophoneError()
                 } else if (!state.talk && mic.active) {
@@ -173,7 +191,7 @@ internal suspend fun playIntercom(
     } finally {
         microphone?.stop()
         peer?.setAudioPlayout(false)
-        video?.removeSink(renderer)
+        video?.removeSink(videoSink)
         channel?.dispose()
         peer?.dispose()
         factory?.dispose()

@@ -2,6 +2,7 @@ package app.flickpanel.ha
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
+import okhttp3.CacheControl
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -15,6 +16,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal object HaHttp {
+    private val freshPlaylist = CacheControl.Builder().noCache().noStore().build()
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -32,8 +34,13 @@ internal object HaHttp {
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .addInterceptor { chain ->
-            if (!server.sameOrigin(chain.request().url)) throw IOException("Unexpected media server")
-            chain.proceed(chain.request())
+            val request = chain.request()
+            if (!server.sameOrigin(request.url)) throw IOException("Unexpected media server")
+            // Home Assistant refreshes its live playlist at the same URL.
+            val liveRequest = if (request.url.encodedPath.endsWith(".m3u8", ignoreCase = true)) {
+                request.newBuilder().cacheControl(freshPlaylist).build()
+            } else request
+            chain.proceed(liveRequest)
         }
         .build()
 

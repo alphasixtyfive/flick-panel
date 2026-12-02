@@ -3,6 +3,7 @@ package app.flickpanel.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.LayoutInflater
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -35,6 +37,10 @@ import androidx.media3.ui.PlayerView
 import app.flickpanel.R
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+
+private const val cameraLiveOffsetMillis = 1_000L
+private const val playlistHeadroomMillis = 2_000L
+private const val startupSeekThresholdMillis = 2_000L
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @SuppressLint("InflateParams") // AndroidView supplies the parent and layout parameters.
@@ -62,9 +68,39 @@ internal fun CameraPlayer(
 
     LifecycleResumeEffect(stream, transport) {
         val active = createCameraPlayer(context, stream, transport)
+        val startedAt = SystemClock.elapsedRealtime()
         active.volume = if (playAudio) 1f else 0f
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() = reportFirstFrame()
+            private val window = Timeline.Window()
+            private var checkedStartupPosition = false
+            private var rendered = false
+            private var recoveringLiveWindow = false
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                val index = active.currentMediaItemIndex
+                if (checkedStartupPosition || rendered || index !in 0 until timeline.windowCount) return
+                timeline.getWindow(index, window)
+                if (!window.isLive || !window.isDynamic || !window.isSeekable || window.durationMs <= 0L) return
+                checkedStartupPosition = true
+                // A playlist start tag or a skewed program clock can still place Media3 far behind the newest media.
+                val start = nearerCameraHlsStart(window.durationMs, window.defaultPositionMs, active.currentPosition)
+                if (start != null) {
+                    Log.i("FlickPanelCamera", "hls_start_forward_ms=${start - active.currentPosition}")
+                    active.seekTo(start)
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                recoveringLiveWindow = false
+                if (!rendered) {
+                    rendered = true
+                    val offset = active.currentLiveOffset.takeUnless { it == C.TIME_UNSET }
+                    val behind = active.duration.takeUnless { it == C.TIME_UNSET }
+                        ?.let { (it - active.currentPosition).coerceAtLeast(0) }
+                    Log.i("FlickPanelCamera", "hls_first_frame startup_ms=${SystemClock.elapsedRealtime() - startedAt} live_offset_ms=$offset playlist_behind_ms=$behind")
+                }
+                reportFirstFrame()
+            }
 
             override fun onTracksChanged(tracks: Tracks) {
                 reportAudioAvailable(tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
@@ -77,6 +113,12 @@ internal fun CameraPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !recoveringLiveWindow) {
+                    recoveringLiveWindow = true
+                    active.seekToDefaultPosition()
+                    active.prepare()
+                    return
+                }
                 Log.w("FlickPanelCamera", error.errorCodeName)
                 reportError()
             }
@@ -115,6 +157,12 @@ internal fun CameraPlayer(
     )
 }
 
+internal fun nearerCameraHlsStart(durationMs: Long, defaultPositionMs: Long, currentPositionMs: Long): Long? {
+    if (durationMs <= playlistHeadroomMillis || defaultPositionMs < 0L || currentPositionMs < 0L) return null
+    val nearLive = durationMs - playlistHeadroomMillis
+    return nearLive.takeIf { it - maxOf(defaultPositionMs, currentPositionMs) >= startupSeekThresholdMillis }
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun createCameraPlayer(context: Context, stream: HttpUrl, transport: OkHttpClient): ExoPlayer {
     val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
@@ -127,8 +175,13 @@ private fun createCameraPlayer(context: Context, stream: HttpUrl, transport: OkH
         }
     }
     val buffer = DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 20_000, 500, 1_500).build()
+    val item = MediaItem.Builder().setUri(stream.toString())
+        .setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
+            .setTargetOffsetMs(cameraLiveOffsetMillis)
+            .build())
+        .build()
     val source = HlsMediaSource.Factory(OkHttpDataSource.Factory(transport))
-        .createMediaSource(MediaItem.fromUri(stream.toString()))
+        .createMediaSource(item)
     return ExoPlayer.Builder(context, renderers).setLoadControl(buffer).build().apply {
         setMediaSource(source)
     }

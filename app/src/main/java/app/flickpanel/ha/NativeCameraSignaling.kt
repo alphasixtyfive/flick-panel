@@ -77,7 +77,7 @@ internal fun decodeNativeIceCandidate(candidate: JSONObject): IceCandidate? {
     val sdp = candidate.text("candidate")?.takeIf { it.startsWith("candidate:") } ?: return null
     val mid = candidate.text("sdpMid")
     val index = (candidate.opt("sdpMLineIndex") as? Number)?.toInt()
-    if (mid == null && (index == null || index < 0)) return null
-    // The Android JNI binding needs a non-null media ID even for an index-only candidate.
-    return IceCandidate(mid.orEmpty(), index ?: -1, sdp)
+    if (index != null && index < 0) return null
+    // go2rtc can omit the target of a candidate for the bundled transport.
+    return IceCandidate(mid.orEmpty(), index ?: if (mid == null) 0 else -1, sdp)
 }

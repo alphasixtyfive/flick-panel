@@ -13,14 +13,49 @@ import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.signedIntercomUrl
 import app.flickpanel.ha.CameraCapabilities
 import app.flickpanel.ha.Entity
+import app.flickpanel.ha.HaHttp
 import app.flickpanel.ha.decodeNativeIceCandidate
+import app.flickpanel.ui.nearerCameraHlsStart
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraIntercomTest {
+    @Test
+    fun hlsStartupMovesForwardOnlyIfThePlaylistStartsWellBehind() {
+        assertEquals(28_000L, nearerCameraHlsStart(30_000L, 15_000L, 15_000L))
+        assertNull(nearerCameraHlsStart(30_000L, 27_000L, 27_000L))
+        assertNull(nearerCameraHlsStart(30_000L, 15_000L, 29_000L))
+        assertNull(nearerCameraHlsStart(30_000L, -1L, 0L))
+        assertNull(nearerCameraHlsStart(1_500L, 0L, 0L))
+    }
+
+    @Test
+    fun hlsPlaylistRequestsAskForFreshMediaAtTheSameUrl() {
+        MockWebServer().use { server ->
+            repeat(3) { server.enqueue(MockResponse().setBody("response")) }
+            val transport = HaHttp.videoClient(server.url("/"))
+            val playlist = server.url("/api/hls/test/playlist.m3u8?_HLS_msn=44")
+            val segment = server.url("/api/hls/test/segment44.m4s")
+            for (url in listOf(playlist, playlist, segment)) {
+                transport.newCall(Request.Builder().url(url).build()).execute().use { assertTrue(it.isSuccessful) }
+            }
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("/api/hls/test/playlist.m3u8?_HLS_msn=44", request.path)
+                assertTrue(request.getHeader("Cache-Control").orEmpty().contains("no-cache"))
+                assertTrue(request.getHeader("Cache-Control").orEmpty().contains("no-store"))
+            }
+            assertNull(server.takeRequest().getHeader("Cache-Control"))
+        }
+    }
+
     @Test
     fun previewAndViewerResolveTheSameLiveSource() {
         val camera = TileSpec("camera.door", TileKind.CAMERA, cameraStream = "camera.door_hd")
@@ -64,7 +99,8 @@ class CameraIntercomTest {
         assertEquals(1, indexOnly?.sdpMLineIndex)
         val midOnly = decodeNativeIceCandidate(JSONObject().put("candidate", sdp).put("sdpMid", "video"))
         assertEquals("video", midOnly?.sdpMid)
-        assertNull(decodeNativeIceCandidate(JSONObject().put("candidate", sdp)))
+        assertEquals(0, decodeNativeIceCandidate(JSONObject().put("candidate", sdp))?.sdpMLineIndex)
+        assertNull(decodeNativeIceCandidate(JSONObject().put("candidate", sdp).put("sdpMLineIndex", -1)))
         assertNull(decodeNativeIceCandidate(JSONObject().put("candidate", "").put("sdpMLineIndex", 0)))
     }
 
