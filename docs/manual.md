@@ -32,6 +32,10 @@ To pin an installed app, choose **Add tile** and tap **Apps** in the header. Ope
 
 Edit an app tile in **Setup → Favourites** and turn on **Require setup PIN** to ask for your existing PIN each time Flick Panel opens that shortcut. NewTube shortcuts start with PIN protection. This also applies to launch requests from Home Assistant when the dashboard is showing.
 
+### Keep Flick Panel on screen
+
+On an existing tablet, open **Setup → Panel → Screen pinning → Android security settings**. Enable Android's app pinning and require the device PIN, pattern or password to unpin. Return to Flick Panel, tap **Pin Flick Panel**, and confirm in Android. Android shows the unpin gesture for the tablet's navigation mode. Unpin Flick Panel before opening another app, using backup and restore or installing an update. Set Flick Panel as the Android Home app if you also want the Home gesture to return to it.
+
 ### Example kitchen layout
 
 See the [demo dashboard and room controls](screenshots/) for a starting point.

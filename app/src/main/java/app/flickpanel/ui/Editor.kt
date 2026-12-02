@@ -306,6 +306,7 @@ internal fun EditPanel(
                             editBadge = { navigateTo(SetupDestination.Badge(it)) },
                             onInput = model::touch,
                             changeConnection = model::changeConnection,
+                            relock = model::relock,
                             linkPanel = model::linkPanel,
                             unlinkPanel = model::unlinkPanel,
                             backup = { action ->

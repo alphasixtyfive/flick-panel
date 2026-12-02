@@ -11,6 +11,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,12 +36,16 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.flickpanel.R
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
 private const val cameraLiveOffsetMillis = 1_000L
 private const val playlistHeadroomMillis = 2_000L
 private const val startupSeekThresholdMillis = 2_000L
+private const val playbackTimeoutMillis = 15_000L
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @SuppressLint("InflateParams") // AndroidView supplies the parent and layout parameters.
@@ -52,33 +57,48 @@ internal fun CameraPlayer(
     audioEnabled: Boolean,
     modifier: Modifier,
     onAspectRatio: (Float) -> Unit,
-    onFirstFrame: () -> Unit,
-    onBuffering: (Boolean) -> Unit,
     onAudioAvailable: (Boolean) -> Unit,
-    onError: () -> Unit,
+    onStatus: (CameraStatus) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
     var player by remember(stream, transport) { mutableStateOf<ExoPlayer?>(null) }
     val reportAspectRatio by rememberUpdatedState(onAspectRatio)
-    val reportFirstFrame by rememberUpdatedState(onFirstFrame)
-    val reportBuffering by rememberUpdatedState(onBuffering)
     val reportAudioAvailable by rememberUpdatedState(onAudioAvailable)
-    val reportError by rememberUpdatedState(onError)
+    val reportStatus by rememberUpdatedState(onStatus)
     val playAudio by rememberUpdatedState(audioEnabled)
 
     LifecycleResumeEffect(stream, transport) {
         val active = createCameraPlayer(context, stream, transport)
         val startedAt = SystemClock.elapsedRealtime()
         active.volume = if (playAudio) 1f else 0f
+        val playback = CameraHlsPlayback()
+        var deadline: Job? = null
+        var failed = false
+
+        fun fail() {
+            if (failed) return
+            failed = true
+            deadline?.cancel()
+            reportStatus(CameraStatus.UNAVAILABLE)
+        }
+
+        fun startDeadline() {
+            if (deadline?.isActive == true) return
+            deadline = scope.launch {
+                delay(playbackTimeoutMillis)
+                Log.w("FlickPanelCamera", "hls_playback_timeout")
+                fail()
+            }
+        }
+
         val listener = object : Player.Listener {
             private val window = Timeline.Window()
             private var checkedStartupPosition = false
-            private var rendered = false
-            private var recoveringLiveWindow = false
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 val index = active.currentMediaItemIndex
-                if (checkedStartupPosition || rendered || index !in 0 until timeline.windowCount) return
+                if (failed || checkedStartupPosition || playback.hasFrame || index !in 0 until timeline.windowCount) return
                 timeline.getWindow(index, window)
                 if (!window.isLive || !window.isDynamic || !window.isSeekable || window.durationMs <= 0L) return
                 checkedStartupPosition = true
@@ -91,53 +111,65 @@ internal fun CameraPlayer(
             }
 
             override fun onRenderedFirstFrame() {
-                recoveringLiveWindow = false
-                if (!rendered) {
-                    rendered = true
+                if (failed) return
+                deadline?.cancel()
+                if (playback.frameRendered()) {
                     val offset = active.currentLiveOffset.takeUnless { it == C.TIME_UNSET }
                     val behind = active.duration.takeUnless { it == C.TIME_UNSET }
                         ?.let { (it - active.currentPosition).coerceAtLeast(0) }
                     Log.i("FlickPanelCamera", "hls_first_frame startup_ms=${SystemClock.elapsedRealtime() - startedAt} live_offset_ms=$offset playlist_behind_ms=$behind")
                 }
-                reportFirstFrame()
+                reportStatus(CameraStatus.LIVE)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                reportAudioAvailable(tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+                if (!failed) reportAudioAvailable(tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
+                if (!failed && videoSize.width > 0 && videoSize.height > 0) {
                     reportAspectRatio(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !recoveringLiveWindow) {
-                    recoveringLiveWindow = true
+                if (failed) return
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && playback.beginRecovery()) {
+                    startDeadline()
+                    if (playback.hasFrame) reportStatus(CameraStatus.RECONNECTING)
                     active.seekToDefaultPosition()
                     active.prepare()
                     return
                 }
                 Log.w("FlickPanelCamera", error.errorCodeName)
-                reportError()
+                fail()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (failed) return
                 when (playbackState) {
-                    Player.STATE_IDLE -> Unit
-                    Player.STATE_BUFFERING -> reportBuffering(true)
-                    Player.STATE_READY -> reportBuffering(false)
-                    Player.STATE_ENDED -> reportError()
+                    Player.STATE_ENDED -> fail()
+                    Player.STATE_BUFFERING -> if (playback.hasFrame) {
+                        startDeadline()
+                        reportStatus(CameraStatus.RECONNECTING)
+                    }
+                    // Startup and live-window recovery both require a rendered frame.
+                    Player.STATE_READY -> if (!playback.waitingForFrame) {
+                        deadline?.cancel()
+                        reportStatus(CameraStatus.LIVE)
+                    }
                 }
             }
         }
         active.addListener(listener)
         player = active
+        reportStatus(CameraStatus.CONNECTING)
+        startDeadline()
         active.prepare()
         active.playWhenReady = true
 
         onPauseOrDispose {
+            deadline?.cancel()
             active.removeListener(listener)
             active.release()
             reportAudioAvailable(false)
@@ -155,6 +187,27 @@ internal fun CameraPlayer(
         onRelease = { it.player = null },
         modifier = modifier,
     )
+}
+
+internal class CameraHlsPlayback {
+    var hasFrame = false
+        private set
+    private var recovering = false
+
+    val waitingForFrame get() = !hasFrame || recovering
+
+    fun frameRendered(): Boolean {
+        val firstFrame = !hasFrame
+        hasFrame = true
+        recovering = false
+        return firstFrame
+    }
+
+    fun beginRecovery(): Boolean {
+        if (recovering) return false
+        recovering = true
+        return true
+    }
 }
 
 internal fun nearerCameraHlsStart(durationMs: Long, defaultPositionMs: Long, currentPositionMs: Long): Long? {

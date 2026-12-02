@@ -15,6 +15,7 @@ import app.flickpanel.ha.CameraCapabilities
 import app.flickpanel.ha.Entity
 import app.flickpanel.ha.HaHttp
 import app.flickpanel.ha.decodeNativeIceCandidate
+import app.flickpanel.ui.CameraHlsPlayback
 import app.flickpanel.ui.nearerCameraHlsStart
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -22,11 +23,29 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraIntercomTest {
+    @Test
+    fun hlsWaitsForVideoAtStartupAndAfterLiveWindowRecovery() {
+        val playback = CameraHlsPlayback()
+        assertTrue(playback.waitingForFrame)
+        assertTrue(playback.frameRendered())
+        assertFalse(playback.waitingForFrame)
+
+        assertTrue(playback.beginRecovery())
+        assertTrue(playback.hasFrame)
+        assertTrue(playback.waitingForFrame)
+        assertFalse(playback.beginRecovery())
+
+        assertFalse(playback.frameRendered())
+        assertFalse(playback.waitingForFrame)
+        assertTrue(playback.beginRecovery())
+    }
+
     @Test
     fun hlsStartupMovesForwardOnlyIfThePlaylistStartsWellBehind() {
         assertEquals(28_000L, nearerCameraHlsStart(30_000L, 15_000L, 15_000L))

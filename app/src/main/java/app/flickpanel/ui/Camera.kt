@@ -40,7 +40,6 @@ import app.flickpanel.ha.CameraStream
 import app.flickpanel.ha.Link
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
@@ -203,14 +202,13 @@ internal fun CameraViewer(
 
         if (showHls) {
             HlsCamera(
-                streamCamera, openedAt, initialHlsStatus, maxWidth.value / maxHeight.value, model,
+                streamCamera, openedAt, maxWidth.value / maxHeight.value, model,
                 Modifier.matchParentSize(),
                 audioEnabled = audioFocused && !muted && hlsHasAudio,
                 onAudioAvailable = { hlsHasAudio = it },
-                onStatus = { hlsStatus = it },
-                onLive = {
-                    hlsStatus = CameraStatus.LIVE
-                    logFrame("hls")
+                onStatus = {
+                    hlsStatus = it
+                    if (it == CameraStatus.LIVE) logFrame("hls")
                 },
             )
         }
@@ -280,14 +278,12 @@ internal fun CameraViewer(
 
 @Composable
 private fun HlsCamera(
-    streamCamera: String, openedAt: Long, initialStatus: CameraStatus, viewportAspect: Float,
+    streamCamera: String, openedAt: Long, viewportAspect: Float,
     model: PanelViewModel, modifier: Modifier, audioEnabled: Boolean, onAudioAvailable: (Boolean) -> Unit,
-    onStatus: (CameraStatus) -> Unit, onLive: () -> Unit,
+    onStatus: (CameraStatus) -> Unit,
 ) {
-    var stream by remember(streamCamera, initialStatus) { mutableStateOf<CameraStream?>(null) }
-    var buffering by remember(streamCamera, initialStatus) { mutableStateOf(true) }
-    var rendered by remember(streamCamera, initialStatus) { mutableStateOf(false) }
-    var videoAspect by remember(streamCamera, initialStatus) { mutableStateOf<Float?>(null) }
+    var stream by remember(streamCamera) { mutableStateOf<CameraStream?>(null) }
+    var videoAspect by remember(streamCamera) { mutableStateOf<Float?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     fun playbackFailed() {
@@ -296,13 +292,9 @@ private fun HlsCamera(
         onStatus(CameraStatus.UNAVAILABLE)
     }
 
-    LaunchedEffect(streamCamera, initialStatus, lifecycle) {
+    LaunchedEffect(streamCamera, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            onStatus(initialStatus)
-            buffering = true
-            rendered = false
-            videoAspect = null
-            if (initialStatus != CameraStatus.CONNECTING) return@repeatOnLifecycle
+            onStatus(CameraStatus.CONNECTING)
             try {
                 stream = model.cameraStream(streamCamera)
                 Log.i("FlickPanelCamera", "hls_url_ms=${SystemClock.elapsedRealtime() - openedAt}")
@@ -318,26 +310,17 @@ private fun HlsCamera(
     }
 
     val active = stream ?: return
-    LaunchedEffect(active, buffering) {
-        if (buffering) {
-            delay(15_000)
-            if (stream === active && buffering) playbackFailed()
-        }
-    }
     val fill = videoAspect?.let { abs(viewportAspect / it - 1f) < .10f } == true
     CameraPlayer(
         active.url, active.transport, fill, audioEnabled, modifier,
         onAspectRatio = { videoAspect = it },
-        onFirstFrame = {
-            rendered = true
-            buffering = false
-            onLive()
-        },
-        onBuffering = {
-            buffering = it
-            if (rendered) onStatus(if (it) CameraStatus.RECONNECTING else CameraStatus.LIVE)
-        },
         onAudioAvailable = onAudioAvailable,
-        onError = ::playbackFailed,
+        onStatus = { status ->
+            if (status == CameraStatus.UNAVAILABLE) playbackFailed()
+            else {
+                if (status == CameraStatus.CONNECTING) videoAspect = null
+                onStatus(status)
+            }
+        },
     )
 }

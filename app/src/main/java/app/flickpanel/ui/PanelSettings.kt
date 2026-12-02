@@ -1,5 +1,6 @@
 package app.flickpanel.ui
 
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ListItem
@@ -53,6 +55,7 @@ internal enum class PanelPage(val label: String, val readOnly: Boolean = false) 
     DISPLAY("Display"),
     SCREENSAVER_TIMEOUT("Screensaver timeout"),
     APPEARANCE("Appearance"),
+    SCREEN_PINNING("Screen pinning", readOnly = true),
     HOME_ASSISTANT("Home Assistant"),
     REMOTE_CONTROL("Tablet link"),
     HOME_BADGES("Home alerts"),
@@ -67,6 +70,7 @@ internal fun PanelSettings(
     page: PanelPage?, draft: PanelConfig, state: PanelUi, open: (PanelPage) -> Unit, change: (PanelConfig) -> Unit,
     choosePhotos: () -> Unit, chooseMessage: () -> Unit, chooseScreensaverMessage: () -> Unit,
     changeConnection: () -> Unit,
+    relock: () -> Unit,
     linkPanel: (String) -> Unit, unlinkPanel: () -> Unit,
     chooseBadge: () -> Unit, editBadge: (HomeBadge) -> Unit,
     onInput: () -> Unit,
@@ -89,7 +93,9 @@ internal fun PanelSettings(
                     SettingLink(PanelPage.APPEARANCE.label, draft.theme.label,
                         { open(PanelPage.APPEARANCE) }, Icons.Rounded.Palette)
                     SettingLink("Android Home app", "Return to Flick Panel with the Home gesture",
-                        { openHomeAppSettings(context) }, Icons.Rounded.Home, external = true)
+                        { openPanelAndroidSettings(context, Settings.ACTION_HOME_SETTINGS) }, Icons.Rounded.Home, external = true)
+                    SettingLink(PanelPage.SCREEN_PINNING.label, "Keep Flick Panel on screen",
+                        { open(PanelPage.SCREEN_PINNING) }, Icons.Rounded.Lock)
                 }
                 SettingsListGroup {
                     val connection = when (state.link) {
@@ -105,6 +111,13 @@ internal fun PanelSettings(
                     SettingLink(PanelPage.UPDATES.label, null, { open(PanelPage.UPDATES) }, Icons.Rounded.SystemUpdate)
                     SettingLink(PanelPage.ABOUT.label, null, { open(PanelPage.ABOUT) }, Icons.Rounded.Info)
                 }
+            }
+            PanelPage.SCREEN_PINNING -> SettingsListGroup {
+                SettingLink("Android security settings",
+                    "Turn on app pinning and require the device PIN, pattern or password to unpin.",
+                    { openPanelAndroidSettings(context, Settings.ACTION_SECURITY_SETTINGS) }, external = true)
+                SettingLink("Pin Flick Panel", "Return to the dashboard and confirm in Android.",
+                    { if (requestPanelPinning(context)) relock() }, Icons.Rounded.Lock)
             }
             PanelPage.DISPLAY -> {
                 SettingsListGroup {

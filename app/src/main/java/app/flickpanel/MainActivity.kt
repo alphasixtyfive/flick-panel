@@ -100,6 +100,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun chooseBackupFile(action: PanelBackupAction) {
+        if (isPanelTaskLocked) {
+            model.backupDocument(action, null, ::showBackupMessage)
+            showBackupMessage("Unpin Flick Panel to use Android's file picker")
+            return
+        }
         try {
             when (action) {
                 PanelBackupAction.BACK_UP -> backupWriter.launch("Flick-Panel-backup.json")

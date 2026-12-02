@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.flickpanel.BuildConfig
+import app.flickpanel.isPanelTaskLocked
 import app.flickpanel.updates.PanelRelease
 import app.flickpanel.updates.PanelUpdateDownload
 import app.flickpanel.updates.UpdateProblem
@@ -142,35 +143,41 @@ internal fun PanelUpdates(hasChanges: Boolean, resumedRelease: PanelRelease?, op
                     return@Column
                 }
                 UpdateAction("Install update") {
-                    if (view == current) {
-                        if (!context.packageManager.canRequestPackageInstalls()) {
-                            error = "Allow Flick Panel to install updates, then return and unlock Setup."
+                    if (view != current) return@UpdateAction
+                    if (context.isPanelTaskLocked) {
+                        error = "Unpin Flick Panel to install the update."
+                        return@UpdateAction
+                    }
+                    if (!context.packageManager.canRequestPackageInstalls()) {
+                        error = "Allow Flick Panel to install updates, then return and unlock Setup."
+                        try {
+                            openInstallPermission(current.release)
+                        } catch (_: ActivityNotFoundException) {
+                            error = "Open Install unknown apps in Android Settings and allow Flick Panel."
+                        } catch (_: SecurityException) {
+                            error = "Android does not allow this device to install app updates."
+                        }
+                    } else {
+                        view = UpdateView.Preparing
+                        error = null
+                        scope.launch {
                             try {
-                                openInstallPermission(current.release)
-                            } catch (_: ActivityNotFoundException) {
-                                error = "Open Install unknown apps in Android Settings and allow Flick Panel."
-                            } catch (_: SecurityException) {
-                                error = "Android does not allow this device to install app updates."
-                            }
-                        } else {
-                            view = UpdateView.Preparing
-                            error = null
-                            scope.launch {
-                                try {
-                                    launchPanelInstaller(context, current.apk, current.release) { confirmation ->
-                                        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                            throw UpdateProblem("Return to Updates to open Android’s installer.")
-                                        }
-                                        context.startActivity(confirmation)
+                                launchPanelInstaller(context, current.apk, current.release) { confirmation ->
+                                    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                        throw UpdateProblem("Return to Updates to open Android’s installer.")
                                     }
-                                    view = current
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    error = failure.updateMessage("Could not open the installer. Try again.")
-                                    view = if (downloads.cached(current.release) != null) current
-                                        else UpdateView.Available(current.release)
+                                    if (context.isPanelTaskLocked) {
+                                        throw UpdateProblem("Unpin Flick Panel to install the update.")
+                                    }
+                                    context.startActivity(confirmation)
                                 }
+                                view = current
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.updateMessage("Could not open the installer. Try again.")
+                                view = if (downloads.cached(current.release) != null) current
+                                    else UpdateView.Available(current.release)
                             }
                         }
                     }

@@ -898,6 +898,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
     private fun requestAppLaunch(packageName: String) {
         val current = _ui.value
         val shortcut = current.appShortcut(packageName) ?: return
+        if (appLaunchBlocked()) return
         if (!shortcut.requiresAppPin) {
             launchApp(packageName, current.label(shortcut))
         } else if (current.showingDashboard) {
@@ -906,7 +907,14 @@ internal class PanelViewModel(application: Application, private val savedState: 
         }
     }
 
+    private fun appLaunchBlocked(): Boolean {
+        if (!getApplication<Application>().isPanelTaskLocked) return false
+        _ui.update { it.copy(error = "Unpin Flick Panel to open another app") }
+        return true
+    }
+
     private fun launchApp(packageName: String, label: String) {
+        if (appLaunchBlocked()) return
         runCatching { getApplication<Application>().openPanelApp(packageName) }
             .onFailure { _ui.update { it.copy(error = "$label couldn't open") } }
     }

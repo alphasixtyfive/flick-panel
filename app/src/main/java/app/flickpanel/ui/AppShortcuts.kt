@@ -1,11 +1,8 @@
 package app.flickpanel.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -47,18 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
+import app.flickpanel.isPanelTaskLocked
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private data class LauncherApp(val packageName: String, val label: String)
-
-internal fun openHomeAppSettings(context: Context) {
-    try {
-        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "Home app settings are unavailable", Toast.LENGTH_SHORT).show()
-    }
-}
 
 @Composable
 internal fun rememberOpenWebLink(): (String) -> Unit {
@@ -66,10 +56,14 @@ internal fun rememberOpenWebLink(): (String) -> Unit {
     val context = LocalContext.current
     return remember(handler, context) {
         { link ->
-            try {
-                handler.openUri(link)
-            } catch (_: IllegalArgumentException) {
-                Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
+            if (context.isPanelTaskLocked) {
+                Toast.makeText(context, "Unpin Flick Panel to open the link", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    handler.openUri(link)
+                } catch (_: IllegalArgumentException) {
+                    Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
