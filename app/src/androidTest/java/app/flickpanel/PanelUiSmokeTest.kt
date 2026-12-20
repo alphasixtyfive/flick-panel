@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -58,6 +60,7 @@ import app.flickpanel.ha.PanelCommand
 import app.flickpanel.ui.ActionTile
 import app.flickpanel.ui.AgendaPreview
 import app.flickpanel.ui.ClimateTile
+import app.flickpanel.ui.ConnectionStatus
 import app.flickpanel.ui.ControlTileContent
 import app.flickpanel.ui.CoverTile
 import app.flickpanel.ui.Dashboard
@@ -165,6 +168,25 @@ class PanelUiSmokeTest {
         }
     }
 
+    private val spokenUpdate = SemanticsMatcher("Announces the last update time") { node ->
+        val description = node.config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+        description.startsWith("Last update ") && description.removePrefix("Last update ").isNotBlank()
+    }
+
+    @Test fun offlineStatusShowsTheTimeOnTabletsAndAnnouncesItOnCompactScreens() {
+        val timestamp = System.currentTimeMillis()
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            PanelColors(PanelConfig().theme) {
+                ConnectionStatus(Link.OFFLINE, true, timestamp, expanded.value, false, {}, {})
+            }
+        }
+        compose.onNode(hasText("Offline") and spokenUpdate).assertIsDisplayed()
+        compose.onNodeWithText("Last update ", substring = true).assertDoesNotExist()
+        compose.runOnIdle { expanded.value = true }
+        compose.onNodeWithText("Last update ", substring = true).assertIsDisplayed()
+    }
+
     @Test fun lostConnectionShowsDatedReadOnlyValuesAndReconnectRestoresControls() {
         val lamp = TileSpec("switch.entry", TileKind.TOGGLE, "Entry lamp")
         val entity = Entity(lamp.entity, "on")
@@ -178,7 +200,8 @@ class PanelUiSmokeTest {
             compose.setContent { PanelColors(PanelConfig().theme) { Dashboard(panel.value, model) } }
             compose.onNodeWithText("Offline").assertIsDisplayed()
             val offlineBounds = compose.onNodeWithText("Entry lamp").fetchSemanticsNode().boundsInRoot
-            compose.onNodeWithText("Last update ", substring = true).assertIsDisplayed()
+            val dated = hasText("Last update ", substring = true) or spokenUpdate
+            compose.onNode(dated).assertIsDisplayed()
             compose.onNodeWithText("On").assertIsDisplayed()
             val disabled = compose.onNodeWithText("Entry lamp").assertIsNotEnabled().fetchSemanticsNode()
             assertTrue(!disabled.config.contains(SemanticsActions.OnClick))
@@ -187,7 +210,7 @@ class PanelUiSmokeTest {
             compose.runOnIdle { panel.value = panel.value.copy(link = Link.AUTH_REJECTED) }
             compose.onNodeWithText("Replace token").assertIsDisplayed()
             compose.onNodeWithText("On").assertDoesNotExist()
-            compose.onNodeWithText("Last update ", substring = true).assertDoesNotExist()
+            compose.onNode(dated).assertDoesNotExist()
             compose.runOnIdle {
                 panel.value = panel.value.copy(link = Link.ONLINE, entities = mapOf(entity.id to entity.copy(state = "off")))
             }
