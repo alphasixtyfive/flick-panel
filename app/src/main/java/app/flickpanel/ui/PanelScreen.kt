@@ -38,7 +38,7 @@ import app.flickpanel.updates.PanelRelease
 @Composable
 internal fun PanelScreen(
     state: PanelUi, model: PanelViewModel, backup: (PanelBackupAction) -> Unit,
-    openInstallPermission: (PanelRelease) -> Unit, offlineMaps: () -> OfflineMapAssets,
+    openInstallPermission: (PanelRelease) -> Unit,
 ) {
     PanelColors(state.config.theme, state.config.highContrast) {
         val snacks = remember { SnackbarHostState() }
@@ -87,19 +87,21 @@ internal fun PanelScreen(
                 BackHandler(onBack = model::closeVacuum)
             }
             viewer is PanelViewer.Agenda && tile?.kind?.isAgenda == true -> {
-                OpenAgenda(tile, state, model)
+                key(viewer.id) { OpenAgenda(tile, state, model) }
                 BackHandler(onBack = model::closeAgenda)
             }
-            viewer is PanelViewer.Content && tile?.kind?.hasContentScreen == true -> {
+            viewer is PanelViewer.Content && tile?.kind?.hasContentScreen == true -> key(viewer.id) {
                 val title = state.label(tile)
                 when (tile.kind) {
                     TileKind.PERSON -> {
                         val live = state.entities[tile.entity]?.takeIf { state.link == Link.ONLINE }
-                        PersonMapScreen(offlineMaps(), title, live?.let(PersonLocation::from),
-                            close = model::closeContent, status = live?.personStatus())
+                        PersonMapScreen(title, live?.let(PersonLocation::from),
+                            close = model::closeContent, status = live?.personStatus(),
+                            reduceMotion = state.config.reduceMotion)
                     }
                     TileKind.READER -> ReaderScreen(title,
-                        readContent(state.entity(tile.entity), tile.readerAttribute), model::closeContent)
+                        readContent(state.entities[tile.entity]?.takeIf { state.link == Link.ONLINE }, tile.readerAttribute),
+                        model::closeContent)
                     else -> Unit
                 }
                 BackHandler(onBack = model::closeContent)
@@ -110,6 +112,7 @@ internal fun PanelScreen(
                     Box(Modifier.fillMaxSize().padding(padding)) {
                         when {
                             state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                            state.startupFailed -> SetupReadError(Modifier.align(Alignment.Center), model::retryStartup)
                             !state.configured -> ConnectionForm(state, model::connect, onInput = model::clearError)
                             state.clock -> AmbientClock(
                                 state.screensaverMessage, state.config.screensaverMessageEntity != null,
@@ -124,10 +127,13 @@ internal fun PanelScreen(
         if (viewer is PanelViewer.Light && !state.editor && !state.screenBlank) {
             LightControlsSheet(viewer.id, state, model)
         }
-        if (state.unlocking) UnlockEditor(state, model::unlock, model::cancelUnlock)
-        BackHandler(state.configured && state.page != Page.FAVOURITES && !state.clock && !state.screenBlank &&
-            !state.editor && !state.unlocking && !state.hasViewer) {
-            model.selectPage(Page.FAVOURITES)
+        if (state.unlocking) UnlockEditor(state, model::unlock, model::cancelUnlock) {
+            model.touch()
+            model.clearError()
+        }
+        BackHandler(state.handlesDashboardBack) {
+            if (state.clock) model.wake()
+            else if (state.page != Page.FAVOURITES) model.selectPage(Page.FAVOURITES)
         }
     }
 }

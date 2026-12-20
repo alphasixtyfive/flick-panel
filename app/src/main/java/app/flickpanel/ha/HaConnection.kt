@@ -24,7 +24,17 @@ private const val MAX_RETRY_DELAY_MS = 15_000L
 internal data class HaConnectionState(
     val link: Link = Link.OFFLINE,
     val entities: Map<String, Entity> = emptyMap(),
-)
+    val lastUpdateMillis: Long? = null,
+    val lastKnown: Map<String, Entity> = emptyMap(),
+) {
+    fun withLink(link: Link): HaConnectionState = when {
+        this.link == link -> this
+        link == Link.AUTH_REJECTED -> HaConnectionState(link)
+        this.link == Link.ONLINE -> HaConnectionState(link, lastUpdateMillis = lastUpdateMillis,
+            lastKnown = entities.offlineReadings())
+        else -> copy(link = link)
+    }
+}
 
 internal class HaConnection(
     private val credentials: HaCredentials,
@@ -178,15 +188,15 @@ internal class HaConnection(
     }
 
     private fun setLink(link: Link, remote: PanelRemoteState) {
-        val current = _state.value
-        if (current.link != link) _state.value = current.copy(link = link)
+        _state.value = _state.value.withLink(link)
         panel.updateConnection(remote)
     }
 
     private fun publishEntities(entities: Map<String, Entity>) {
         val current = _state.value
         if (current.link != Link.ONLINE || current.entities !== entities) {
-            _state.value = HaConnectionState(Link.ONLINE, entities)
+            val updated = if (entities.isEmpty()) null else System.currentTimeMillis()
+            _state.value = HaConnectionState(Link.ONLINE, entities, updated)
         }
     }
 

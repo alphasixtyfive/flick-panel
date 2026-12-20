@@ -18,10 +18,10 @@ Flick Panel prefers native Home Assistant two-way audio when the camera advertis
 ## Answer someone at the door
 
 - **Listen.** Camera sound starts automatically when the stream carries audio. Use the speaker button to mute or unmute it.
-- **Talk.** Tap **Talk** and allow Android microphone access on first use. When the microphone is active, the header shows **Live · Mic on** and the button changes to **End call**.
+- **Talk.** Tap **Talk** and allow Android microphone access on first use. When the microphone is active, the header shows **Live with mic** and the button changes to **End call**.
 - **Finish.** Tap **End call** to switch the microphone off and keep watching. Closing the viewer or leaving the app releases it too.
 
-[![Flick Panel intercom while speaking, with Live · Mic on and End call visible](screenshots/intercom-talking.png)](screenshots/intercom-talking.png)
+[![Flick Panel intercom while speaking, with Live with mic and End call visible](screenshots/intercom-talking.png)](screenshots/intercom-talking.png)
 
 ## Put the porch light and gate in the viewer
 
@@ -56,5 +56,9 @@ actions:
 - Start with **Test connection**. For native two-way audio, check that the same camera offers **Start talking** in Home Assistant and that it is using WebRTC.
 - If Android denied microphone access, open Flick Panel’s app permissions and allow **Microphone**.
 - If the camera uses a separate viewing feed, check that the selected feed supports talkback or set the named go2rtc fallback. Use **Retry intercom** when the viewer offers it.
+
+Panel requests a short-lived signed address for the selected stream whenever it connects to the WebRTC Camera integration. If the proxy denies access, check that Home Assistant allows the account to use that source. An address change can also affect media connectivity after the proxy accepts the request.
+
+If video stops advancing, Panel attempts to reconnect before falling back to another available stream. After a dropped call, tap **Talk** again when video returns to enable your microphone.
 
 The viewer can show the last camera preview while it connects. **Live** appears after video starts. See the [user manual](manual.md#cameras-and-talkback) for preview cache behaviour.

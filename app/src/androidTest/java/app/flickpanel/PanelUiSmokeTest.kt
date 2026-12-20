@@ -15,16 +15,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -42,12 +51,17 @@ import app.flickpanel.ha.Entity
 import app.flickpanel.ha.Entry
 import app.flickpanel.ha.GraphHistory
 import app.flickpanel.ha.GraphPoint
+import app.flickpanel.ha.HaConnectionState
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.MediaTransport
+import app.flickpanel.ha.PanelCommand
+import app.flickpanel.ui.ActionTile
 import app.flickpanel.ui.AgendaPreview
 import app.flickpanel.ui.ClimateTile
 import app.flickpanel.ui.ControlTileContent
 import app.flickpanel.ui.CoverTile
+import app.flickpanel.ui.Dashboard
+import app.flickpanel.ui.DashboardPreview
 import app.flickpanel.ui.GraphTile
 import app.flickpanel.ui.LevelTile
 import app.flickpanel.ui.MiniPlayerTile
@@ -55,9 +69,9 @@ import app.flickpanel.ui.MusicPlayback
 import app.flickpanel.ui.NumberTile
 import app.flickpanel.ui.PanelColors
 import app.flickpanel.ui.PanelScreen
+import app.flickpanel.ui.PanelProtection
 import app.flickpanel.ui.PanelUpdates
 import app.flickpanel.ui.RoomControlsEditor
-import app.flickpanel.ui.ToggleActionTile
 import app.flickpanel.ui.WeatherTile
 import app.flickpanel.updates.PanelRelease
 import kotlinx.coroutines.cancel
@@ -72,42 +86,172 @@ import java.util.UUID
 class PanelUiSmokeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun tappingNewTubeOpensTheSetupPinPrompt() {
+    @Test fun kioskStatusAndAvailableActionsFollowAndroidEvenAtLargeTextSizes() {
+        val mode = mutableStateOf(PanelTaskMode.FREE)
+        compose.setContent {
+            PanelColors(PanelConfig().theme) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    Column(Modifier.width(320.dp).height(480.dp).verticalScroll(rememberScrollState())) {
+                        PanelProtection(mode.value) {}
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Screen pinning is off").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Android Home app").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { mode.value = PanelTaskMode.PINNED }
+        compose.onNodeWithText("Pinned by Android").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Android security settings").assertDoesNotExist()
+        compose.runOnIdle { mode.value = PanelTaskMode.MANAGED }
+        compose.onNodeWithText("Managed kiosk active").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Android Home app").assertDoesNotExist()
+        compose.onNodeWithText("Pin Flick Panel").assertDoesNotExist()
+    }
+
+    private fun withPanel(config: PanelConfig, test: (PanelViewModel) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val preferences = "newtube-pin-test-${UUID.randomUUID()}"
+        val preferences = "panel-ui-test-${UUID.randomUUID()}"
         val application = object : Application() {
             init { attachBaseContext(context) }
             override fun getSharedPreferences(name: String, mode: Int) = context.getSharedPreferences(preferences, mode)
         }
-        val shortcut = TileSpec("app:io.github.aleixrodriala.arc", TileKind.APP, label = "NewTube")
-        PanelStore(application).save(PanelConfig(favourites = listOf(shortcut)))
-        // The dashboard only needs a configured marker to show the keypad.
+        PanelStore(application).save(config)
+        // No Home Assistant credentials or real PIN are needed for these screens.
         assertTrue(application.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
             .putString("pin_hash", "configured").commit())
         lateinit var model: PanelViewModel
         instrumentation.runOnMainSync {
             model = PanelViewModel(application, SavedStateHandle())
             model.visible(true)
+            model.resumed(true)
         }
         try {
-            compose.setContent {
-                val state = model.ui.collectAsState().value
-                PanelScreen(state, model, backup = { _ -> }, openInstallPermission = { _ -> }, offlineMaps = { error("Unused") })
-            }
             compose.waitUntil(5_000) { model.ui.value.configured }
-            compose.onNodeWithContentDescription("Setup PIN required").assertExists().assertIsDisplayed()
-            compose.onNodeWithText("NewTube").performClick()
-            compose.onNodeWithText("Open NewTube").assertExists().assertIsDisplayed()
-            compose.onNodeWithContentDescription("Enter PIN").assertExists().assertIsDisplayed()
-            compose.onNodeWithText("Cancel").performClick()
-            compose.onNodeWithText("Open NewTube").assertDoesNotExist()
+            test(model)
         } finally {
             instrumentation.runOnMainSync {
+                model.resumed(false)
                 model.visible(false)
                 model.viewModelScope.cancel()
             }
             context.deleteSharedPreferences(preferences)
+        }
+    }
+
+    @Test fun tappingNewTubeOpensTheSetupPinPrompt() {
+        val shortcut = TileSpec("app:io.github.aleixrodriala.arc", TileKind.APP, label = "NewTube")
+        withPanel(PanelConfig(favourites = listOf(shortcut))) { model ->
+            compose.setContent {
+                val state = model.ui.collectAsState().value
+                PanelScreen(state, model, backup = { _ -> }, openInstallPermission = { _ -> })
+            }
+            compose.onNodeWithContentDescription("Setup PIN required").assertExists().assertIsDisplayed()
+            compose.onNodeWithText("NewTube").performClick()
+            compose.onNodeWithText("Open NewTube").assertExists().assertIsDisplayed()
+            compose.onNodeWithContentDescription("Enter PIN").assertExists().assertIsDisplayed()
+            compose.onNodeWithText("1").performClick()
+            compose.onNodeWithContentDescription("1 digit entered").assertExists()
+            compose.onNodeWithContentDescription("Delete last digit").performClick()
+            compose.onNodeWithContentDescription("Enter PIN").assertExists()
+            compose.runOnIdle { model.resumed(false) }
+            compose.onNodeWithText("Open NewTube").assertDoesNotExist()
+            compose.onNodeWithText("NewTube").performClick()
+            compose.onNodeWithText("Open NewTube").assertDoesNotExist()
+            compose.runOnIdle { model.resumed(true) }
+            compose.onNodeWithText("NewTube").performClick()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Open NewTube").assertDoesNotExist()
+        }
+    }
+
+    @Test fun lostConnectionShowsDatedReadOnlyValuesAndReconnectRestoresControls() {
+        val lamp = TileSpec("switch.entry", TileKind.TOGGLE, "Entry lamp")
+        val entity = Entity(lamp.entity, "on")
+        val offline = HaConnectionState(Link.ONLINE, mapOf(entity.id to entity), System.currentTimeMillis())
+            .withLink(Link.OFFLINE)
+        withPanel(PanelConfig(favourites = listOf(lamp))) { model ->
+            val panel = mutableStateOf(model.ui.value.copy(
+                serverAddress = "https://example.invalid", link = offline.link, lastKnown = offline.lastKnown,
+                lastUpdateMillis = offline.lastUpdateMillis,
+            ))
+            compose.setContent { PanelColors(PanelConfig().theme) { Dashboard(panel.value, model) } }
+            compose.onNodeWithText("Offline").assertIsDisplayed()
+            val offlineBounds = compose.onNodeWithText("Entry lamp").fetchSemanticsNode().boundsInRoot
+            compose.onNodeWithText("Last update ", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("On").assertIsDisplayed()
+            val disabled = compose.onNodeWithText("Entry lamp").assertIsNotEnabled().fetchSemanticsNode()
+            assertTrue(!disabled.config.contains(SemanticsActions.OnClick))
+            compose.runOnIdle { panel.value = panel.value.copy(link = Link.CONNECTING) }
+            assertEquals(offlineBounds, compose.onNodeWithText("Entry lamp").fetchSemanticsNode().boundsInRoot)
+            compose.runOnIdle { panel.value = panel.value.copy(link = Link.AUTH_REJECTED) }
+            compose.onNodeWithText("Replace token").assertIsDisplayed()
+            compose.onNodeWithText("On").assertDoesNotExist()
+            compose.onNodeWithText("Last update ", substring = true).assertDoesNotExist()
+            compose.runOnIdle {
+                panel.value = panel.value.copy(link = Link.ONLINE, entities = mapOf(entity.id to entity.copy(state = "off")))
+            }
+            compose.onNodeWithText("Offline").assertDoesNotExist()
+            val liveBounds = compose.onNodeWithText("Entry lamp").assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            assertEquals(offlineBounds.top, liveBounds.top)
+            compose.onNodeWithText("Off").assertIsDisplayed()
+        }
+    }
+
+    @Test fun tappingAnActionInLayoutPreviewEditsWithoutRunningIt() {
+        val boost = TileSpec("input_button.boost", TileKind.ACTION, "Hot Water Boost", confirmAction = true)
+        withPanel(PanelConfig(favourites = listOf(boost))) { model ->
+            var selected: TileSpec? = null
+            compose.setContent {
+                PanelColors(PanelConfig().theme) {
+                    Dashboard(model.ui.collectAsState().value, model, DashboardPreview(close = {}, edit = { selected = it }))
+                }
+            }
+            compose.onNodeWithText("Tap a tile to edit it").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Hot Water Boost").performClick()
+            assertEquals(boost, selected)
+            compose.onNodeWithText("Run Hot Water Boost?").assertDoesNotExist()
+        }
+    }
+
+    @Test fun openingAnotherListRemotelyClosesThePreviousListsDraft() {
+        val shopping = TileSpec("todo.shopping", TileKind.TASKS, "Shopping")
+        val chores = TileSpec("todo.chores", TileKind.TASKS, "Chores")
+        val config = PanelConfig(favourites = listOf(shopping, chores))
+        withPanel(config) { model ->
+            val lists = config.favourites.associate {
+                it.entity to Entity(it.entity, "0", JSONObject().put("supported_features", 1))
+            }
+            val linked = model.ui.value.copy(link = Link.ONLINE, remoteName = "Kitchen", entities = lists)
+            val panel = mutableStateOf(linked.remoteCommand(PanelCommand.OpenTile(shopping.entity), 1))
+            compose.setContent { PanelScreen(panel.value, model, {}, {}) }
+            compose.onNodeWithText("Add item").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Milk")
+            compose.runOnIdle { panel.value = panel.value.remoteCommand(PanelCommand.OpenTile(chores.entity), 2) }
+            compose.onNodeWithText("Chores").assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).assertDoesNotExist()
+            compose.onNodeWithText("Add item").performClick()
+            compose.onNode(hasSetTextAction()).assertExists()
+            compose.onNodeWithText("Milk").assertDoesNotExist()
+        }
+    }
+
+    @Test fun switchingReadersRemotelyStartsTheNewTextAtTheTop() {
+        val first = TileSpec("input_text.first", TileKind.READER, "First")
+        val second = TileSpec("input_text.second", TileKind.READER, "Second")
+        val config = PanelConfig(favourites = listOf(first, second))
+        withPanel(config) { model ->
+            val texts = config.favourites.associate { it.entity to Entity(it.entity, "${it.label}\n".repeat(100)) }
+            val linked = model.ui.value.copy(link = Link.ONLINE, remoteName = "Kitchen", entities = texts)
+            val panel = mutableStateOf(linked.remoteCommand(PanelCommand.OpenTile(first.entity), 1))
+            compose.setContent { PanelScreen(panel.value, model, {}, {}) }
+            fun scrollOffset() = compose.onNode(hasScrollAction()).fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange].value()
+            compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 300f) }
+            assertTrue(scrollOffset() > 0f)
+            compose.runOnIdle { panel.value = panel.value.remoteCommand(PanelCommand.OpenTile(second.entity), 2) }
+            compose.onNodeWithText("Second").assertIsDisplayed()
+            assertEquals(0f, scrollOffset(), 0f)
         }
     }
 
@@ -160,14 +304,14 @@ class PanelUiSmokeTest {
         assertEquals(CoverAction.CLOSE, sent)
     }
 
-    @Test fun sceneTitleStaysCenteredWithAStatusLineOnlyWhenNeeded() {
+    @Test fun sceneTitleAndPendingFeedbackShareASingleRow() {
         val pending = mutableStateOf<String?>(null)
         compose.setContent {
             PanelColors(PanelConfig().theme) {
-                ToggleActionTile(
-                    TileSpec("scene.dinner", TileKind.ACTION), "Dinner", on = false, timer = null,
-                    pending = pending.value, available = true, reduceMotion = true,
-                    modifier = Modifier.width(230.dp).height(110.dp).testTag("scene"), compact = false,
+                ActionTile(
+                    TileSpec("scene.dinner", TileKind.ACTION), "Dinner", timer = null,
+                    pending = pending.value, available = true,
+                    modifier = Modifier.width(230.dp).height(80.dp).testTag("scene"),
                     activate = {},
                 )
             }
@@ -178,8 +322,30 @@ class PanelUiSmokeTest {
         compose.runOnIdle { pending.value = "Sending…" }
         val pendingTitle = compose.onNodeWithText("Dinner", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val status = compose.onNodeWithText("Sending…", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(pendingTitle.left, status.left, 1f)
-        assertTrue(status.top >= pendingTitle.bottom)
+        assertEquals(pendingTitle.center.y, status.center.y, 1f)
+        assertTrue(status.left >= pendingTitle.right)
+        compose.onNodeWithTag("scene").assertIsNotEnabled()
+    }
+
+    @Test fun hotWaterBoostHasOneActionAndOnlyShowsMeaningfulStatus() {
+        val timer = mutableStateOf(Entity("timer.boost", "idle"))
+        val boost = TileSpec("input_button.boost", TileKind.ACTION, "Hot Water Boost", "timer.boost", confirmAction = true)
+        var runs = 0
+        compose.setContent {
+            PanelColors(PanelConfig().theme) {
+                ActionTile(boost, "Hot Water Boost", timer.value, null, true, Modifier.width(300.dp).height(80.dp)) { runs++ }
+            }
+        }
+        compose.onNodeWithText("Ready").assertDoesNotExist()
+        compose.onNodeWithText("Idle").assertDoesNotExist()
+        compose.onNodeWithText("Hot Water Boost").performClick()
+        assertEquals(0, runs)
+        compose.onNodeWithText("Run").performClick()
+        assertEquals(1, runs)
+        compose.runOnIdle { timer.value = Entity("timer.boost", "paused", JSONObject().put("remaining", "00:01:12")) }
+        compose.onNodeWithText("Paused at 1:12").assertIsDisplayed()
+        compose.runOnIdle { timer.value = Entity("timer.boost", "unavailable") }
+        compose.onNodeWithText("Timer unavailable").assertIsDisplayed()
     }
 
     @Test fun dimmerStatusLinesUpUnderTheTitleAndTheAdjustControlStillOpens() {
@@ -325,11 +491,12 @@ class PanelUiSmokeTest {
 
     @Test fun savedUpdateImmediatelyUsesTheDownloadedApk() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val digest = UUID.randomUUID().toString().replace("-", "").repeat(2)
+        val bytes = byteArrayOf(1, 2, 3)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val release = PanelRelease("9.0.0", "https://github.com/test/unused", 3, digest)
         val apk = File(context.cacheDir, "panel-updates/$digest.apk")
         assertTrue(apk.parentFile?.isDirectory == true || apk.parentFile?.mkdirs() == true)
-        apk.writeBytes(byteArrayOf(1, 2, 3))
+        apk.writeBytes(bytes)
         try {
             val saved = checkNotNull(release.toPendingUpdate().pendingPanelRelease())
             assertEquals(release, saved)

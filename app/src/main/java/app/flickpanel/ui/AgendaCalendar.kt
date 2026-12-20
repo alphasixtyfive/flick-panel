@@ -63,7 +63,7 @@ internal class AgendaDates(private val zone: ZoneId, private val today: LocalDat
     }
 
     fun dayHeading(date: LocalDate) = when (date) {
-        today, today.plusDays(1) -> "${dayName(date)} · ${date.format(shortDate)}"
+        today, today.plusDays(1) -> "${dayName(date)}, ${date.format(shortDate)}"
         else -> dayName(date)
     }
 
@@ -75,15 +75,15 @@ internal class AgendaDates(private val zone: ZoneId, private val today: LocalDat
     fun dueText(value: AgendaMoment): String {
         val date = day(value)
         val name = if (date == today || date == today.plusDays(1)) dayName(date).lowercase() else dayName(date)
-        val time = if (value is AgendaMoment.Timed) " · ${startTime(value)}" else ""
-        val prefix = if (date < today) "Overdue ·" else "Due"
+        val time = if (value is AgendaMoment.Timed) " at ${startTime(value)}" else ""
+        val prefix = if (date < today) "Overdue," else "Due"
         return "$prefix $name$time"
     }
 
     fun eventSubtitle(event: AgendaEvent): String {
         val caption = if (event.start is AgendaMoment.Timed && day(event.start) < today) "In progress"
         else startTime(event.start)
-        return "${dayName(eventDay(event))} · $caption"
+        return "${dayName(eventDay(event))}, $caption"
     }
 
     fun eventTime(event: AgendaEvent): String {
@@ -92,7 +92,7 @@ internal class AgendaDates(private val zone: ZoneId, private val today: LocalDat
         if (event.start is AgendaMoment.AllDay) {
             val lastDay = endDay.minusDays(1)
             return if (startDay == lastDay) "All day"
-            else "All day · ${startDay.format(shortDate)} – ${lastDay.format(shortDate)}"
+            else "All day, ${startDay.format(shortDate)} – ${lastDay.format(shortDate)}"
         }
         if (event.start == event.end) return startTime(event.start)
         val start = if (startDay < today) "${startDay.format(shortDate)} ${startTime(event.start)}" else startTime(event.start)

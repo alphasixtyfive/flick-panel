@@ -6,6 +6,7 @@ import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.PanelCommand
 import app.flickpanel.ha.PhotoFolder
+import app.flickpanel.ui.isNightHour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +36,20 @@ class PanelRemotePolicyTest {
         assertEquals(13, clock.displayBrightness)
         val photos = config.copy(idleAlbum = PhotoFolder("media-source://media_source/local/photos", "Family photos"))
         assertEquals(55, clock.copy(layout = RoomLayout(photos)).displayBrightness)
+    }
+
+    @Test
+    fun nightDimmingOnlyAffectsAnAutomaticIdleWallDisplay() {
+        assertFalse(isNightHour(21))
+        assertTrue(isNightHour(22))
+        assertTrue(isNightHour(6))
+        assertFalse(isNightHour(7))
+        val idle = linked.copy(clock = true, night = true)
+        assertEquals(8, idle.displayBrightness)
+        assertEquals(5, idle.copy(brightnessPercent = 5).displayBrightness)
+        assertNull(idle.copy(keepAwakeOverride = false).displayBrightness)
+        assertNull(idle.copy(clock = false).displayBrightness)
+        assertEquals(31, idle.copy(layout = RoomLayout(PanelConfig(screensaverBrightness = 31))).displayBrightness)
     }
 
     @Test

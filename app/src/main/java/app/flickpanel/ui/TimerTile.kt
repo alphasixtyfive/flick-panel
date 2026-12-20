@@ -48,13 +48,13 @@ internal fun TimerTile(label: String, entity: Entity?, modifier: Modifier, accen
 }
 
 @Composable
-internal fun timerReadout(timer: Entity?, idleLabel: String = "Idle", unavailableLabel: String = "Unavailable"): TimerReadout {
+internal fun timerReadout(timer: Entity?, unavailableLabel: String = "Unavailable"): TimerReadout {
     val snapshot = remember(timer) { timer?.timerSnapshot() } ?: return TimerReadout(unavailableLabel)
-    if (snapshot.phase == TimerPhase.IDLE) return TimerReadout(idleLabel)
+    if (snapshot.phase == TimerPhase.IDLE) return TimerReadout("Idle")
     val active = snapshot.phase == TimerPhase.ACTIVE
     val seconds = if (active) snapshot.endsAtMillis?.let { activeSecondsRemaining(it) } else snapshot.pausedSeconds
     val label = if (active) seconds?.let { "${clockDuration(it)} left" } ?: "Running"
-        else seconds?.let { "Paused · ${clockDuration(it)}" } ?: "Paused"
+        else seconds?.let { "Paused at ${clockDuration(it)}" } ?: "Paused"
     return TimerReadout(label, snapshot.remainingFraction(seconds), running = true)
 }
 

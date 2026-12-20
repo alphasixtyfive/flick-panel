@@ -5,8 +5,6 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,21 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,87 +54,6 @@ import app.flickpanel.config.PanelConfig
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Area
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun FavouriteEditor(
-    draft: PanelConfig, state: PanelUi, add: () -> Unit, preview: () -> Unit, edit: (TileSpec) -> Unit,
-    resize: (TileSpec) -> Unit, remove: (TileSpec) -> Unit, move: (String, Int) -> Unit, undo: (() -> Unit)?,
-) {
-    val groups = remember(draft.favourites) {
-        draft.favourites.filter { it.showOnHome }.groupBy { it.kind.homeGroup }.toSortedMap()
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = setupPadding)) {
-        FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = add, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Rounded.Add, null, Modifier.padding(end = 7.dp))
-                Text("Add tile")
-            }
-            TextButton(onClick = preview, modifier = Modifier.heightIn(min = 48.dp)) { Text("Preview layout") }
-            if (undo != null) TextButton(onClick = undo) { Text("Undo removal") }
-        }
-        if (groups.isEmpty()) {
-            Text("Add something you use on this panel.", Modifier.padding(top = 12.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 14.dp)) {
-            for ((group, tiles) in groups) {
-                item(key = "group:${group.name}") {
-                    Text(group.label, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                }
-                itemsIndexed(tiles, key = { _, tile -> tile.entity }) { index, tile ->
-                    val before = index > 0
-                    val after = index < tiles.lastIndex
-                    val top = if (before) 4.dp else 20.dp
-                    val bottom = if (after) 4.dp else 20.dp
-                    val label = state.label(tile)
-                    val shape = remember(top, bottom) { RoundedCornerShape(top, top, bottom, bottom) }
-                    Surface(
-                        (if (draft.reduceMotion) Modifier else Modifier.animateItem()).fillMaxWidth().padding(bottom = 2.dp),
-                        shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ReorderGrip(label, before, after, { move(tile.entity, it) })
-                            Column(Modifier.weight(1f).heightIn(min = 60.dp).clip(MaterialTheme.shapes.medium)
-                                .clickable(role = Role.Button, onClickLabel = "Edit $label") { edit(tile) }
-                                .padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
-                                Text(label, style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(when {
-                                    tile.requiresAppPin -> "App · PIN required"
-                                    tile.wideOnTablet -> "${tile.kind.label} · Wide"
-                                    else -> tile.kind.label
-                                },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            TileOptions(label, tile, edit = { edit(tile) }, resize = { resize(tile) }, remove = { remove(tile) })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TileOptions(label: String, tile: TileSpec, edit: () -> Unit, resize: () -> Unit, remove: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }) { Icon(Icons.Rounded.MoreVert, "Options for $label") }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Edit tile") }, onClick = { expanded = false; edit() })
-            if (tile.kind.resizable) {
-                DropdownMenuItem(
-                    text = { Text(if (tile.wideOnTablet) "Make standard" else "Make wide") },
-                    onClick = { expanded = false; resize() },
-                )
-            }
-            DropdownMenuItem(text = { Text("Remove tile", color = MaterialTheme.colorScheme.error) },
-                onClick = { expanded = false; remove() })
-        }
-    }
-}
 
 @Composable
 internal fun RoomSetup(

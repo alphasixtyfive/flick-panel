@@ -50,7 +50,7 @@ class HomeBadgesTest {
         val badge = ActiveHomeBadge("Needs attention", entity)
         assertEquals(listOf("Low batteries" to "Kitchen window"), badge.details())
         assertEquals(1, badge.issueCount)
-        assertEquals("Needs attention · 1", badge.summary)
+        assertEquals("Needs attention (1)", badge.summary)
         assertEquals("High pollen", ActiveHomeBadge("High pollen", Entity(pollen.entity, "high")).summary)
         assertEquals(layout.config, PanelConfigCodec.decode(PanelConfigCodec.encode(layout.config)))
     }

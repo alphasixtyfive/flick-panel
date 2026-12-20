@@ -74,9 +74,14 @@ private fun clockTime(): ZonedDateTime {
     return now
 }
 
+internal fun isNightHour(hour: Int): Boolean = hour >= 22 || hour < 7
+
 @Composable
 internal fun AmbientClock(message: String?, messageEnabled: Boolean, albumId: String?, reduceMotion: Boolean, model: PanelViewModel) {
     val now = clockTime()
+    // Reuse the clock tick so there is no second timer or background polling.
+    val night = isNightHour(now.hour)
+    LaunchedEffect(night) { model.updateClockPeriod(night) }
     val time = now.format(clockFormatter())
     val date = now.format(dateFormatter())
     val shadow = if (albumId == null) null else Shadow(Color(0xb0000000), Offset(0f, 2f), blurRadius = 12f)

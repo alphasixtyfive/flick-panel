@@ -36,13 +36,13 @@ import app.flickpanel.config.TileSpec
 @Composable
 internal fun Favourites(
     tiles: List<TileSpec>, state: PanelUi, model: PanelViewModel, columns: Int, modifier: Modifier,
-    alerts: List<ActiveHomeBadge>, preview: Boolean,
+    alerts: List<ActiveHomeBadge>, previewEdit: ((TileSpec) -> Unit)?,
 ) {
     Column(modifier.padding(bottom = 12.dp)) {
         if (alerts.isNotEmpty()) HomeWarnings(alerts, Modifier.padding(bottom = tileGap))
         if (tiles.isEmpty() && alerts.isEmpty()) {
             EmptyState("No favourites yet", "Add tiles for the devices you use most.") {
-                TextButton(onClick = model::showUnlock, enabled = !preview) { Text("Open setup") }
+                if (previewEdit == null) TextButton(onClick = model::showUnlock) { Text("Open setup") }
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -53,13 +53,12 @@ internal fun Favourites(
             val groups = remember(tiles, columns, inlineGraph) {
                 homeTileGroups(tiles, columns, compact = columns == 4, resizeTiles = true, inlineGraph = inlineGraph)
             }
-            val gates = if (columns == 4) {
-                tiles.asSequence().filter {
-                    it.kind == TileKind.COVER &&
-                        (state.catalogue.entity(it.entity)?.isGate == true || state.entities[it.entity]?.isGate == true)
-                }
-                    .map(TileSpec::entity).toSet()
-            } else emptySet()
+            val covers = remember(columns, tiles) {
+                if (columns == 4) tiles.filter { it.kind == TileKind.COVER }.map { it.entity } else emptyList()
+            }
+            val gates = if (covers.isEmpty()) emptySet() else covers.filterTo(mutableSetOf()) {
+                state.catalogue.entity(it)?.isGate == true || state.entities[it]?.isGate == true
+            }
             val bands = remember(groups, height, fontScale, gates) {
                 homeBands(groups, fontScale, height, gates)
             }
@@ -83,7 +82,7 @@ internal fun Favourites(
             }
             LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(tileGap)) {
                 items(bands, key = { it.lanes.first().first().tiles.first().entity }) { band ->
-                    FavouriteBand(band, groups, state, model, preview)
+                    FavouriteBand(band, groups, state, model, previewEdit)
                 }
             }
             if (dots.count > 0) {
@@ -95,7 +94,7 @@ internal fun Favourites(
 
 @Composable
 private fun FavouriteBand(
-    band: HomeBand, groups: HomeTileGroups, state: PanelUi, model: PanelViewModel, preview: Boolean,
+    band: HomeBand, groups: HomeTileGroups, state: PanelUi, model: PanelViewModel, previewEdit: ((TileSpec) -> Unit)?,
 ) {
     val shortControlHeight = 110.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(Modifier.fillMaxWidth().height(band.height), horizontalArrangement = Arrangement.spacedBy(tileGap)) {
@@ -104,7 +103,7 @@ private fun FavouriteBand(
                 for (row in lane) {
                     TileRow(row.tiles, state, model, row.columns, groups.compact, groups.resizeTiles,
                         shortcutRow = row.shortcuts, homeAgenda = row.expandedAgenda, modifier = Modifier.height(row.height),
-                        compactControls = row.height <= shortControlHeight, preview = preview)
+                        compactControls = row.height <= shortControlHeight, previewEdit = previewEdit)
                 }
             }
         }

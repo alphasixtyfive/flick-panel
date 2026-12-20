@@ -25,7 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.flickpanel.BuildConfig
-import app.flickpanel.isPanelTaskLocked
+import app.flickpanel.panelTaskMode
 import app.flickpanel.updates.PanelRelease
 import app.flickpanel.updates.PanelUpdateDownload
 import app.flickpanel.updates.UpdateProblem
@@ -89,7 +89,7 @@ internal fun PanelUpdates(hasChanges: Boolean, resumedRelease: PanelRelease?, op
         UpdateView.Preparing -> "Preparing Android’s installer…"
         is UpdateView.Available -> {
             val size = Formatter.formatShortFileSize(context, current.release.size)
-            "Version ${current.release.version} is available · $size"
+            "Version ${current.release.version} is available ($size)"
         }
         is UpdateView.Ready -> "Version ${current.release.version} is ready to install."
     }
@@ -144,8 +144,8 @@ internal fun PanelUpdates(hasChanges: Boolean, resumedRelease: PanelRelease?, op
                 }
                 UpdateAction("Install update") {
                     if (view != current) return@UpdateAction
-                    if (context.isPanelTaskLocked) {
-                        error = "Unpin Flick Panel to install the update."
+                    context.panelTaskMode.restriction("install the update")?.let {
+                        error = it
                         return@UpdateAction
                     }
                     if (!context.packageManager.canRequestPackageInstalls()) {
@@ -166,9 +166,7 @@ internal fun PanelUpdates(hasChanges: Boolean, resumedRelease: PanelRelease?, op
                                     if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                         throw UpdateProblem("Return to Updates to open Android’s installer.")
                                     }
-                                    if (context.isPanelTaskLocked) {
-                                        throw UpdateProblem("Unpin Flick Panel to install the update.")
-                                    }
+                                    context.panelTaskMode.restriction("install the update")?.let { throw UpdateProblem(it) }
                                     context.startActivity(confirmation)
                                 }
                                 view = current

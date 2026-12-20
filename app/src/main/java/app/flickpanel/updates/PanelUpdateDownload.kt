@@ -2,6 +2,8 @@ package app.flickpanel.updates
 
 import androidx.annotation.WorkerThread
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -38,11 +40,24 @@ internal class PanelUpdateDownload(cacheDirectory: File) {
         }
 
     suspend fun cached(release: PanelRelease): File? = withContext(Dispatchers.IO) {
-        apkFile(release).takeIf { it.isFile && it.length() == release.size }
+        val apk = apkFile(release)
+        if (!apk.isFile) return@withContext null
+        try {
+            verifyPanelDownload(apk, release)
+            apk
+        } catch (_: IOException) {
+            apk.delete()
+            null
+        }
     }
 
     suspend fun download(release: PanelRelease, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        folder.mkdirs()
+        if (!folder.isDirectory && !folder.mkdirs()) throw UpdateProblem("The update folder could not be created.")
+        // An interrupted process can leave a partial file. Never remove a concurrent download.
+        val staleBefore = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+        folder.listFiles()?.filter { it.name.startsWith("panel-") && it.extension == "part" && it.lastModified() < staleBefore }
+            ?.forEach { it.delete() }
+        if (folder.usableSpace in 1L until release.size) throw UpdateProblem("Free up space before downloading the update.")
         val part = File.createTempFile("panel-", ".part", folder)
         try {
             fetchApk(release, part, progress)
@@ -117,6 +132,9 @@ internal fun trustedAssetUrl(url: HttpUrl): Boolean =
 @WorkerThread
 private fun writeApk(response: Response, file: File, release: PanelRelease, active: () -> Boolean, progress: (Int) -> Unit) {
     val body = response.body ?: throw UpdateProblem("GitHub returned an empty download.")
+    if (body.contentLength() >= 0 && body.contentLength() != release.size) {
+        throw UpdateProblem("The download size does not match this release.")
+    }
     val digest = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(64 * 1024)
     var total = 0L
@@ -141,6 +159,21 @@ private fun writeApk(response: Response, file: File, release: PanelRelease, acti
     if (total != release.size || digest.hexDigest() != release.sha256) {
         throw UpdateProblem("The update could not be verified. Download it again.")
     }
+}
+
+internal suspend fun verifyPanelDownload(file: File, release: PanelRelease) {
+    if (file.length() != release.size) throw UpdateProblem("The update is incomplete. Download it again.")
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    if (digest.hexDigest() != release.sha256) throw UpdateProblem("The update could not be verified. Download it again.")
 }
 
 internal fun MessageDigest.hexDigest(): String = digest().joinToString("") { "%02x".format(it) }

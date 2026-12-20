@@ -36,8 +36,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.flickpanel.R
+import app.flickpanel.camera.CameraFrameWatchdog
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -45,7 +45,6 @@ import okhttp3.OkHttpClient
 private const val cameraLiveOffsetMillis = 1_000L
 private const val playlistHeadroomMillis = 2_000L
 private const val startupSeekThresholdMillis = 2_000L
-private const val playbackTimeoutMillis = 15_000L
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @SuppressLint("InflateParams") // AndroidView supplies the parent and layout parameters.
@@ -73,6 +72,7 @@ internal fun CameraPlayer(
         val startedAt = SystemClock.elapsedRealtime()
         active.volume = if (playAudio) 1f else 0f
         val playback = CameraHlsPlayback()
+        val frames = CameraFrameWatchdog(startedAt)
         var deadline: Job? = null
         var failed = false
 
@@ -83,13 +83,14 @@ internal fun CameraPlayer(
             reportStatus(CameraStatus.UNAVAILABLE)
         }
 
-        fun startDeadline() {
-            if (deadline?.isActive == true) return
-            deadline = scope.launch {
-                delay(playbackTimeoutMillis)
-                Log.w("FlickPanelCamera", "hls_playback_timeout")
-                fail()
-            }
+        fun recover(restart: Boolean): Boolean {
+            if (failed || !playback.beginRecovery()) return false
+            frames.restarting(SystemClock.elapsedRealtime())
+            if (playback.hasFrame) reportStatus(CameraStatus.RECONNECTING)
+            if (restart) active.stop()
+            active.seekToDefaultPosition()
+            active.prepare()
+            return true
         }
 
         val listener = object : Player.Listener {
@@ -112,7 +113,7 @@ internal fun CameraPlayer(
 
             override fun onRenderedFirstFrame() {
                 if (failed) return
-                deadline?.cancel()
+                frames.rendered(SystemClock.elapsedRealtime())
                 if (playback.frameRendered()) {
                     val offset = active.currentLiveOffset.takeUnless { it == C.TIME_UNSET }
                     val behind = active.duration.takeUnless { it == C.TIME_UNSET }
@@ -134,13 +135,7 @@ internal fun CameraPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (failed) return
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && playback.beginRecovery()) {
-                    startDeadline()
-                    if (playback.hasFrame) reportStatus(CameraStatus.RECONNECTING)
-                    active.seekToDefaultPosition()
-                    active.prepare()
-                    return
-                }
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && recover(restart = false)) return
                 Log.w("FlickPanelCamera", error.errorCodeName)
                 fail()
             }
@@ -148,23 +143,25 @@ internal fun CameraPlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (failed) return
                 when (playbackState) {
+                    Player.STATE_IDLE -> Unit
                     Player.STATE_ENDED -> fail()
-                    Player.STATE_BUFFERING -> if (playback.hasFrame) {
-                        startDeadline()
-                        reportStatus(CameraStatus.RECONNECTING)
-                    }
+                    Player.STATE_BUFFERING -> if (playback.hasFrame) reportStatus(CameraStatus.RECONNECTING)
                     // Startup and live-window recovery both require a rendered frame.
-                    Player.STATE_READY -> if (!playback.waitingForFrame) {
-                        deadline?.cancel()
-                        reportStatus(CameraStatus.LIVE)
-                    }
+                    Player.STATE_READY -> if (!playback.waitingForFrame) reportStatus(CameraStatus.LIVE)
                 }
             }
         }
         active.addListener(listener)
+        active.setVideoFrameMetadataListener { timestamp, _, _, _ ->
+            frames.frame(timestamp, SystemClock.elapsedRealtime())
+        }
         player = active
         reportStatus(CameraStatus.CONNECTING)
-        startDeadline()
+        deadline = scope.launch {
+            frames.awaitHlsFailure(SystemClock::elapsedRealtime) { recover(restart = true) }
+            Log.w("FlickPanelCamera", "hls_playback_timeout")
+            fail()
+        }
         active.prepare()
         active.playWhenReady = true
 

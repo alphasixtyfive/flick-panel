@@ -53,7 +53,8 @@ internal fun homeBands(
             TileKind.COVER -> 128.dp
             TileKind.CHOICE, TileKind.CLIMATE, TileKind.NUMBER -> 152.dp
             TileKind.IMAGE -> 164.dp
-            TileKind.TOGGLE, TileKind.ACTION, TileKind.MEDIA -> if (availableHeight < 300.dp) 88.dp else default
+            TileKind.ACTION -> 68.dp
+            TileKind.TOGGLE, TileKind.SLIDER, TileKind.FAN, TileKind.MEDIA -> compactControlHeight
             else -> default
         }
     } * scale
@@ -76,9 +77,8 @@ internal fun homeBands(
     val gatesBesideCameras = sideBySide && gates.isNotEmpty() && gatesFit
     val controlRows = if (gatesBesideCameras) controlsWithoutGates else groups.controls
     return buildList {
-        for ((index, row) in controlRows.withIndex()) {
-            val height = if (index == 0 && gatesBesideCameras) maxOf(128.dp * scale, controlHeight(row)) else controlHeight(row)
-            add(HomeTileRow(row, columns, height).band())
+        for (row in controlRows) {
+            add(HomeTileRow(row, columns, controlHeight(row)).band())
         }
         if (sideBySide) {
             val gateRow = if (gatesBesideCameras) HomeTileRow(gates, 2, compactControlHeight * scale) else null

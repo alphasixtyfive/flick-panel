@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
-import app.flickpanel.isPanelTaskLocked
+import app.flickpanel.panelTaskMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,11 +56,14 @@ internal fun rememberOpenWebLink(): (String) -> Unit {
     val context = LocalContext.current
     return remember(handler, context) {
         { link ->
-            if (context.isPanelTaskLocked) {
-                Toast.makeText(context, "Unpin Flick Panel to open the link", Toast.LENGTH_SHORT).show()
+            val restriction = context.panelTaskMode.restriction("open the link")
+            if (restriction != null) {
+                Toast.makeText(context, restriction, Toast.LENGTH_SHORT).show()
             } else {
                 try {
                     handler.openUri(link)
+                } catch (_: SecurityException) {
+                    Toast.makeText(context, "Android blocked this link", Toast.LENGTH_SHORT).show()
                 } catch (_: IllegalArgumentException) {
                     Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
                 }
@@ -79,7 +82,9 @@ internal fun AppPicker(added: Set<String>, onInput: () -> Unit, choose: (TileSpe
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             manager.queryIntentActivities(launcher, 0).mapNotNull {
                 val pkg = it.activityInfo?.packageName ?: return@mapNotNull null
-                if (pkg == context.packageName) null else LauncherApp(pkg, it.loadLabel(manager).toString())
+                if (pkg == context.packageName) return@mapNotNull null
+                val label = try { it.loadLabel(manager)?.toString() } catch (_: RuntimeException) { null }
+                LauncherApp(pkg, label?.takeIf(String::isNotBlank) ?: pkg)
             }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
         }
     }
@@ -124,6 +129,8 @@ internal fun AppTile(tile: TileSpec, modifier: Modifier, open: (String) -> Unit)
         icon = withContext(Dispatchers.IO) {
             try { context.packageManager.getApplicationIcon(pkg).toBitmap(72, 72) }
             catch (_: PackageManager.NameNotFoundException) { null }
+            // A package can disappear or lose its drawable while the dashboard is being built.
+            catch (_: RuntimeException) { null }
         }
     }
     val image = remember(icon) { icon?.asImageBitmap() }

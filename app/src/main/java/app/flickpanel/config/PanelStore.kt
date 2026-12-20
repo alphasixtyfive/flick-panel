@@ -58,23 +58,29 @@ internal fun restoreSavedPanel(
     return SavedPanel(configured, config ?: PanelConfig(), credentials, remote, layout != null && config == null)
 }
 
-internal class PanelStore(context: Context) {
-    private val prefs = context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+internal class PanelStore(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("panel", Context.MODE_PRIVATE))
+
     private val keys by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
     @Synchronized
     fun read(): SavedPanel {
+        val stored = prefs.all
+        // Only an empty store is a new installation. Never offer to replace a missing setup PIN.
+        if (stored.isNotEmpty() && (stored[PIN_HASH] as? String).isNullOrBlank()) {
+            throw PanelStoreProblem("Saved setup is incomplete")
+        }
         val credentials = readCredentials()
         return restoreSavedPanel(
-            layout = prefs.getString(LAYOUT, null),
-            configured = prefs.contains(PIN_HASH),
+            layout = stored[LAYOUT]?.let { it as? String ?: "" },
+            configured = stored.isNotEmpty(),
             credentials = credentials,
             remote = credentials?.let { readRemote(it.server.toString()) },
         )
     }
 
     private fun readCredentials(): HaCredentials? {
-        val url = prefs.getString(SERVER, null) ?: return null
+        val url = prefs.all[SERVER] as? String ?: return null
         val token = readSecret(TOKEN_IV, TOKEN_DATA, url) ?: return null
         return runCatching { HaCredentials(parseServer(url), token) }.getOrNull()
     }
@@ -102,7 +108,7 @@ internal class PanelStore(context: Context) {
 
     private fun readRemote(server: String): SavedRemote? {
         val id = readSecret(REMOTE_IV, REMOTE_DATA, remoteBinding(server))
-        val name = prefs.getString(REMOTE_NAME, null)
+        val name = prefs.all[REMOTE_NAME] as? String
         return if (id.isNullOrBlank() || name.isNullOrBlank()) null else SavedRemote(id, name)
     }
 
@@ -176,7 +182,34 @@ internal class PanelStore(context: Context) {
     }.generateKey()
 
     private fun SharedPreferences.Editor.saveOrThrow(message: String) {
-        if (!commit()) throw PanelStoreProblem(message)
+        // Android updates memory before writing to disk. Roll back a failed edit so a later
+        // layout, connection or PIN save cannot persist it.
+        synchronized(prefs) {
+            val previous = prefs.all.toMap()
+            val saved = try { commit() } catch (_: Exception) { false }
+            if (saved) return
+
+            try {
+                val rollback = prefs.edit().clear()
+                previous.forEach { (key, value) ->
+                    when (value) {
+                        is String -> rollback.putString(key, value)
+                        is Int -> rollback.putInt(key, value)
+                        is Long -> rollback.putLong(key, value)
+                        is Boolean -> rollback.putBoolean(key, value)
+                        is Float -> rollback.putFloat(key, value)
+                        is Set<*> -> {
+                            @Suppress("UNCHECKED_CAST")
+                            rollback.putStringSet(key, value as Set<String>)
+                        }
+                    }
+                }
+                rollback.apply()
+            } catch (_: Exception) {
+                // Report the original operation even when storage is still unavailable.
+            }
+            throw PanelStoreProblem(message)
+        }
     }
 
     private fun derive(pin: String, salt: ByteArray): ByteArray {

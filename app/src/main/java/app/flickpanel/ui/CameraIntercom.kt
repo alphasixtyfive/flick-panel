@@ -88,6 +88,7 @@ internal fun CameraIntercom(
     val surface = renderer ?: return
     LaunchedEffect(lifecycle, surface, id, stream, routes, attempt) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            audio.value = CameraAudio()
             onConnecting()
             val hasTalkFallback = CameraRoute.HOME_ASSISTANT_TALK in routes && CameraRoute.GO2RTC in routes
             val startupWindow = if (hasTalkFallback) webRtcTalkFallbackWindowMillis else webRtcStartupWindowMillis
@@ -99,6 +100,7 @@ internal fun CameraIntercom(
                         throw CameraStartupExpired()
                     }
                     var fallbackTimer = startFallbackTimer()
+                    var liveRoute: CameraRoute? = null
 
                     fun reconnecting() {
                         if (!fallbackTimer.isActive) fallbackTimer = startFallbackTimer()
@@ -117,6 +119,7 @@ internal fun CameraIntercom(
                                     throw IntercomConnectionProblem("Camera didn't negotiate talkback", retryable = false)
                                 }
                                 fallbackTimer.cancel()
+                                liveRoute = route
                                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                                 Log.i("FlickPanelCamera", "webrtc_ready_ms=$elapsed transport=${signaling.name} talkback=$canTalk")
                                 onLive(hasAudio, canTalk, signaling.name)
@@ -130,8 +133,8 @@ internal fun CameraIntercom(
                         for ((index, route) in routes.withIndex()) {
                             if (index != 0) reconnecting()
                             try {
-                                connectIntercom(allowRetry = route == CameraRoute.GO2RTC, onRetry = { problem ->
-                                    Log.w("FlickPanelCamera", "${problem.message}. Retrying go2rtc.")
+                                connectIntercom(allowRetry = { route == CameraRoute.GO2RTC || liveRoute == route }, onRetry = { problem ->
+                                    Log.w("FlickPanelCamera", "${problem.message}. Reconnecting camera.")
                                     reconnecting()
                                 }) {
                                     val startedAt = SystemClock.elapsedRealtime()

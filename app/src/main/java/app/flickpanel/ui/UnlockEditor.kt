@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -46,17 +48,31 @@ private val keypadRows = listOf("123", "456", "789", " 0⌫")
 private val keypadWidth = 322.dp
 
 @Composable
-internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -> Unit) {
+internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -> Unit, onInput: () -> Unit) {
     val app = state.appUnlockPackage?.let(state::appShortcut)
     val title = if (app == null) "Unlock setup" else "Open ${state.label(app)}"
     val action = if (app == null) "Unlock" else "Open app"
     var pin by remember { mutableStateOf("") }
+    val add: (Char) -> Unit = { digit ->
+        if (!state.busy && pin.length < 8) {
+            pin += digit
+            onInput()
+        }
+    }
+    val delete = {
+        pin = pin.dropLast(1)
+        onInput()
+    }
     val submit = {
         val submitted = pin
         pin = ""
-        unlock(submitted)
+        if (!state.busy && submitted.length in 4..8) {
+            onInput()
+            unlock(submitted)
+        }
     }
-    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false,
+        securePolicy = SecureFlagPolicy.SecureOn)) {
         BoxWithConstraints(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val sideBySide = maxWidth >= 420.dp * fontScale && maxHeight < 480.dp
@@ -75,8 +91,7 @@ internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -
                             PinPrompt(title, pin.length, state.error)
                             PinActions(action, state.busy, pin.length >= 4, cancel, submit)
                         }
-                        PinKeys(pin.length, state.busy, if (compact) 48.dp else 52.dp, { pin += it },
-                            { pin = pin.dropLast(1) }, Modifier.weight(1f), compact = compact)
+                        PinKeys(pin.length, state.busy, if (compact) 48.dp else 52.dp, add, delete, Modifier.weight(1f), compact = compact)
                     }
                 } else {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(
@@ -84,7 +99,7 @@ internal fun UnlockEditor(state: PanelUi, unlock: (String) -> Unit, cancel: () -
                     ), verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         PinPrompt(title, pin.length, state.error)
-                        PinKeys(pin.length, state.busy, if (compact) 48.dp else 62.dp, { pin += it }, { pin = pin.dropLast(1) },
+                        PinKeys(pin.length, state.busy, if (compact) 48.dp else 62.dp, add, delete,
                             Modifier.widthIn(max = keypadWidth).fillMaxWidth(), compact = compact)
                         PinActions(action, state.busy, pin.length >= 4, cancel, submit, Modifier.widthIn(max = keypadWidth))
                     }
@@ -102,7 +117,14 @@ private fun PinPrompt(title: String, length: Int, error: String?) {
             textAlign = TextAlign.Center)
         Box(Modifier.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
             Text(if (length == 0) "Enter PIN" else "•".repeat(length),
-                Modifier.clearAndSetSemantics { contentDescription = if (length == 0) "Enter PIN" else "$length digits entered" },
+                Modifier.clearAndSetSemantics {
+                    password()
+                    contentDescription = when (length) {
+                        0 -> "Enter PIN"
+                        1 -> "1 digit entered"
+                        else -> "$length digits entered"
+                    }
+                },
                 style = if (length == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.headlineSmall,
                 letterSpacing = if (length == 0) 0.sp else 5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

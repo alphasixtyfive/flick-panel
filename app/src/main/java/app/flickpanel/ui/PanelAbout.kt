@@ -66,8 +66,7 @@ internal fun PanelAbout(openFontLicence: () -> Unit) {
             Modifier.padding(start = 16.dp, top = 16.dp).semantics { heading() },
             style = typography.titleMedium,
         )
-        SettingLink(MapCredits.OPEN_STREET_MAP.label, "Map data", { openLink(MapCredits.OPEN_STREET_MAP.link) }, external = true)
-        SettingLink("Natural Earth", "Map data", { openLink(MapCredits.NATURAL_EARTH.link) }, external = true)
+        SettingLink(mapCredit, "Map data", { openLink(mapCopyright) }, external = true)
         SettingLink(PanelPage.FONT_LICENCE.label, null, openFontLicence)
     }
 }

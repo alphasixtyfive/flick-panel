@@ -28,14 +28,19 @@ private val emptyMessages = setOf("on", "off", "none", "No reminders")
 
 internal data class PanelUi(
     val loading: Boolean = true,
+    val startupFailed: Boolean = false,
     val configured: Boolean = false,
+    val taskMode: PanelTaskMode = PanelTaskMode.FREE,
     val layout: RoomLayout = RoomLayout(),
     val link: Link = Link.OFFLINE,
     val serverAddress: String? = null,
     val entities: Map<String, Entity> = emptyMap(),
+    val lastUpdateMillis: Long? = null,
+    val lastKnown: Map<String, Entity> = emptyMap(),
     val loadingCatalogue: Boolean = false,
     val page: Page = Page.FAVOURITES,
     val clock: Boolean = false,
+    val night: Boolean = false,
     val screenBlank: Boolean = false,
     val brightnessPercent: Int? = null,
     val keepAwakeOverride: Boolean? = null,
@@ -53,6 +58,16 @@ internal data class PanelUi(
     val graphs: Map<String, TrendState> = emptyMap()
 ) {
     val config get() = layout.config
+    val protectWindow get() = !configured || unlocking || editor
+    val handlesDashboardBack get() = configured && !editor && !unlocking && !hasViewer && !screenBlank &&
+        (clock || page != Page.FAVOURITES || taskMode.restricted)
+    val setupTimeoutMillis: Long? get() = when {
+        unlocking -> 60_000L
+        editor && taskMode.restricted -> 90_000L
+        editor -> 300_000L
+        else -> null
+    }
+
     val catalogue get() = layout.catalogue
     val roomSections get() = layout.sections
     val keepsDisplayAwake get() = keepAwakeOverride ?: config.wallMode
@@ -62,7 +77,7 @@ internal data class PanelUi(
             val dashboard = brightnessPercent ?: config.dashboardBrightness
             if (!configured || !clock) return dashboard
             val screensaver = config.screensaverBrightness
-                ?: config.defaultScreensaverBrightness.takeIf { keepsDisplayAwake }
+                ?: (if (night) 8 else config.defaultScreensaverBrightness).takeIf { keepsDisplayAwake }
                 ?: return dashboard
             return minOf(dashboard ?: screensaver, screensaver)
         }
@@ -75,7 +90,8 @@ internal data class PanelUi(
     val showingDashboard get() = configured && !clock && !screenBlank && !editor && !unlocking && !hasViewer
 
     fun entity(id: String) = entities[id] ?: catalogue.entity(id)
-    fun entityName(id: String) = entity(id)?.name ?: id.substringAfter('.').replace('_', ' ')
+    fun entityName(id: String) = (entities[id] ?: lastKnown[id] ?: catalogue.entity(id))?.name
+        ?: id.substringAfter('.').replace('_', ' ')
     fun label(spec: TileSpec) = spec.label ?: entityName(spec.entity)
     fun appShortcut(packageName: String) = config.favourites.firstOrNull { it.appPackage == packageName }
 
@@ -132,7 +148,7 @@ internal data class PanelUi(
         ?.state?.replace(whitespace, " ")?.trim()?.take(120)?.takeIf(String::isNotEmpty)
 
     fun activeHomeBadges(): List<ActiveHomeBadge> {
-        if (link != Link.ONLINE) return emptyList()
+        if (link != Link.ONLINE || config.homeBadges.isEmpty()) return emptyList()
         return config.homeBadges.mapNotNull { badge ->
             val entity = entities[badge.entity]?.takeIf { it.available && it.state.trim().lowercase() in badge.activeStates }
                 ?: return@mapNotNull null
@@ -142,13 +158,14 @@ internal data class PanelUi(
 }
 
 internal fun PanelUi.liveEntityIds(roomsRequested: Boolean): Set<String> = buildSet {
+    val vacuumId = (viewer as? PanelViewer.Vacuum)?.id
     for (tile in config.favourites) {
         if (tile.kind != TileKind.APP) add(tile.entity)
         tile.statusEntity?.let(::add)
         tile.cameraActions.forEach { add(it.entity) }
         tile.cameraStream?.let(::add)
         tile.vacuumBattery?.let(::add)
-        if (viewer == PanelViewer.Vacuum(tile.entity)) tile.vacuumMap?.let(::add)
+        if (vacuumId == tile.entity) tile.vacuumMap?.let(::add)
     }
     if (!screenBlank && (roomsRequested || config.roomIds?.isNotEmpty() == true)) {
         roomSections.forEach { section -> section.tiles.mapTo(this) { it.entity } }
@@ -166,7 +183,7 @@ internal data class ActiveHomeBadge(val label: String, val entity: Entity) {
             return (0 until items.length()).count { items.optJSONObject(it).badgeItemName() != null }.takeIf { it > 0 }
         }
 
-    val summary: String get() = issueCount?.let { "$label · $it" } ?: label
+    val summary: String get() = issueCount?.let { "$label ($it)" } ?: label
 
     fun details(): List<Pair<String, String?>> {
         val items = entity.attributes.optJSONArray("items") ?: return emptyList()

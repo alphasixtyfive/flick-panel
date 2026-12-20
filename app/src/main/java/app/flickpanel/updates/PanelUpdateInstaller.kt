@@ -18,7 +18,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 
 internal suspend fun launchPanelInstaller(context: Context, apk: File, release: PanelRelease, launch: (Intent) -> Unit) {
@@ -74,18 +73,7 @@ internal suspend fun launchPanelInstaller(context: Context, apk: File, release: 
 }
 
 private suspend fun verifyApk(manager: PackageManager, packageName: String, file: File, release: PanelRelease): PackageInfo {
-    if (file.length() != release.size) throw UpdateProblem("The update is incomplete. Download it again.")
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
-    }
-    if (digest.hexDigest() != release.sha256) throw UpdateProblem("The update could not be verified. Download it again.")
+    verifyPanelDownload(file, release)
     val installed = manager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
     val candidate = manager.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
         ?: throw UpdateProblem("Android could not read the update package.")

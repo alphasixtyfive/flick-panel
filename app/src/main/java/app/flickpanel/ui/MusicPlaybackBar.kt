@@ -48,7 +48,7 @@ internal fun MusicPlaybackBar(
                             Text(playback.speaker, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
-                            val label = if (playback.trackTitle != null) "${status.label} · ${playback.speaker}" else status.label
+                            val label = if (playback.trackTitle != null) "${status.label}, ${playback.speaker}" else status.label
                             PlaybackIndicator(status, label)
                         }
                     }

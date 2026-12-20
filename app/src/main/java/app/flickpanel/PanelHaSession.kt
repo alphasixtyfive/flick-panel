@@ -27,6 +27,8 @@ internal class PanelHaSession<T : HaPanelTransport>(
         private set
     var foreground: Boolean = false
         private set
+    var interactive: Boolean = false
+        private set
     val onlineClient get() = client?.takeIf { foreground && it.connectionState.value.link == Link.ONLINE }
     private var observers: Job? = null
     private var telemetry: Job? = null
@@ -48,7 +50,7 @@ internal class PanelHaSession<T : HaPanelTransport>(
                 }
             }
             launch { next.panelRemoteState.collect { if (client === next) onRemoteState(it) } }
-            next.panelCommands.collect { if (client === next && foreground) onRemoteCommand(it) }
+            next.panelCommands.collect { if (client === next && interactive) onRemoteCommand(it) }
         }
         if (foreground) next.start()
     }
@@ -57,9 +59,15 @@ internal class PanelHaSession<T : HaPanelTransport>(
         if (foreground == value) return
         foreground = value
         if (value) client?.start() else {
+            interactive = false
             cancelCatalogue()
             client?.stop()
         }
+    }
+
+    // Keep the socket alive behind Android dialogs, but discard commands received while paused.
+    fun resumed(value: Boolean) {
+        interactive = foreground && value
     }
 
     fun setWebhook(webhookId: String?) {

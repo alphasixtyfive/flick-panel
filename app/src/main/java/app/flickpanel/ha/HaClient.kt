@@ -209,7 +209,7 @@ internal class HaClient(
 
     suspend fun intercomSource(stream: String): HttpUrl {
         require(validIntercomStream(stream))
-        val path = "/api/webrtc/ws"
+        val path = intercomRequestPath(stream)
         val response = request("auth/sign_path", JSONObject().put("path", path).put("expires", 30))
         val signed = response.optJSONObject("result")?.text("path") ?: throw HaProblem("Intercom is unavailable")
         return signedIntercomUrl(credentials.server, signed, stream)

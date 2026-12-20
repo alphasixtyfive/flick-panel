@@ -114,7 +114,7 @@ internal fun RoomControlsEditor(
         if (search.isBlank()) {
             item {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    RoomEditorHeading("Shown in room · ${visible.size}/$roomTileLimit")
+                    RoomEditorHeading("Shown in room (${visible.size}/$roomTileLimit)")
                     if (custom) TextButton(onClick = reset) { Text("Use automatic layout") }
                 }
             }
@@ -128,7 +128,7 @@ internal fun RoomControlsEditor(
                 val label = tile.label ?: room.tileName(state.entityName(tile.entity))
                 val format = if (tile.kind == TileKind.SLIDER) "Dimmer" else tile.kind.label
                 val size = if (settings.wideOnTablet) "Wide" else "Standard"
-                RoomControlRow(label, "$format · $size", edit = { openTile(tile) }) {
+                RoomControlRow(label, "$format ($size)", edit = { openTile(tile) }) {
                     if (visible.size > 1) ReorderGrip(label, before = index > 0, after = index < visible.lastIndex) { delta ->
                         val other = visible.getOrNull(index + delta)?.preference ?: return@ReorderGrip
                         val next = preferences.toMutableList()

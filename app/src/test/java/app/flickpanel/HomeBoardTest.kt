@@ -1,12 +1,15 @@
 package app.flickpanel
 
 import androidx.compose.ui.unit.dp
+import app.flickpanel.config.PanelConfig
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ui.HomeScrollPosition
 import app.flickpanel.ui.homeBands
 import app.flickpanel.ui.homeScrollPosition
 import app.flickpanel.ui.homeTileGroups
+import app.flickpanel.ui.moveFavourite
+import app.flickpanel.ui.resizeFavourite
 import app.flickpanel.ui.tileGap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +37,7 @@ class HomeBoardTest {
         val gates = setOf("cover.front", "cover.back")
         val bands = homeBands(groups, 1f, 620.dp, gateIds = gates)
         assertEquals(4, bands.first().lanes.single().single().tiles.size)
-        assertEquals(128.dp, bands.first().height)
+        assertEquals(80.dp, bands.first().height)
         assertEquals(2, bands[1].lanes.size)
         val peopleLane = bands[1].lanes.last()
         assertEquals(gates, peopleLane.first().tiles.map(TileSpec::entity).toSet())
@@ -81,7 +84,7 @@ class HomeBoardTest {
     @Test
     fun narrowWindowsAndLargeTextKeepEveryTileInTheScrollSurface() {
         val groups = homeTileGroups(tiles, 2, compact = false, resizeTiles = true, inlineGraph = true)
-        val height = 108.dp
+        val height = 100.dp
         val bands = homeBands(groups, 1f, height)
         assertTrue(bands.first().height <= height)
         val scaled = homeBands(groups, 1.3f, height)
@@ -89,6 +92,35 @@ class HomeBoardTest {
         val shown = scaled.flatMap { it.lanes.flatten().flatMap { row -> row.tiles } }
         assertEquals(tiles.size, shown.size)
         assertEquals(tiles.toSet(), shown.toSet())
+    }
+
+    @Test
+    fun moveAndResizeKeepOtherSectionsHiddenTilesAndActionSettingsIntact() {
+        val light = tiles.first()
+        val camera = TileSpec("camera.side", TileKind.CAMERA)
+        val hidden = TileSpec("light.hidden", TileKind.TOGGLE, showOnHome = false)
+        val boost = TileSpec("input_button.boost", TileKind.ACTION, "Hot Water Boost", "timer.boost", confirmAction = true)
+        val draft = PanelConfig(favourites = listOf(light, camera, hidden, boost))
+        val moved = draft.moveFavourite(boost.entity, -1)
+        assertEquals(listOf(boost, camera, hidden, light), moved.favourites)
+        assertEquals(moved, moved.moveFavourite(boost.entity, -1))
+        assertEquals(moved, moved.moveFavourite(camera.entity, 1))
+        assertEquals(moved, moved.moveFavourite(hidden.entity, 1))
+        assertEquals(draft, moved.moveFavourite(boost.entity, 1))
+        val resized = moved.resizeFavourite(boost.entity)
+        assertEquals(boost.copy(wideOnTablet = true), resized.favourites.first())
+        assertEquals(moved, resized.resizeFavourite(boost.entity))
+        assertEquals(moved, moved.resizeFavourite(camera.entity))
+    }
+
+    @Test
+    fun actionRowsStayCompactWithOrWithoutAdditionalControls() {
+        val boost = TileSpec("input_button.boost", TileKind.ACTION, "Hot Water Boost")
+        val actions = homeTileGroups(listOf(boost), 2, compact = false, resizeTiles = true)
+        assertEquals(68.dp, homeBands(actions, 1f, 560.dp).single().height)
+        val controls = homeTileGroups(listOf(boost, tiles.first()), 2, compact = false, resizeTiles = true)
+        assertEquals(80.dp, homeBands(controls, 1f, 560.dp).single().height)
+        assertEquals(120.dp, homeBands(controls, 1.5f, 560.dp).single().height)
     }
 
     @Test

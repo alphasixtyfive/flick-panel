@@ -83,11 +83,22 @@ internal fun EditPanel(
     var confirmingExport by remember { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var removed by remember { mutableStateOf<Pair<Int, TileSpec>?>(null) }
+    val undoDraft = remember(draft, removed) {
+        removed?.let { (index, tile) -> draft.undoRemoval(index, tile) }
+    }
     val editorPages = rememberSaveableStateHolder()
     val feedback = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val current = destinations.lastOrNull()
     val dirty = draft != state.config
+    fun navigateTo(destination: SetupDestination) {
+        model.touch()
+        destinations = destinations + destination
+    }
+    val editTile: (TileSpec) -> Unit = { tile ->
+        val entity = state.entity(tile.entity) ?: Entity(tile.entity, "")
+        navigateTo(SetupDestination.Format(TileFormat(entity, tile, (entity.kinds() + tile.kind).distinct())))
+    }
     if (previewingFavourites) {
         val close = {
             previewingFavourites = false
@@ -99,16 +110,15 @@ internal fun EditPanel(
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
                     Dashboard(
                         state.copy(layout = state.layout.copy(config = draft), page = Page.FAVOURITES),
-                        model, closePreview = close,
+                        model, layoutPreview = DashboardPreview(close) { tile ->
+                            previewingFavourites = false
+                            editTile(tile)
+                        },
                     )
                 }
             }
         }
         return
-    }
-    fun navigateTo(destination: SetupDestination) {
-        model.touch()
-        destinations = destinations + destination
     }
     fun backToPrevious() {
         model.touch()
@@ -121,10 +131,6 @@ internal fun EditPanel(
     fun choose(source: SetupPicker) {
         search = ""
         navigateTo(SetupDestination.Picker(source))
-    }
-    val editTile: (TileSpec) -> Unit = { tile ->
-        val entity = state.entity(tile.entity) ?: Entity(tile.entity, "")
-        navigateTo(SetupDestination.Format(TileFormat(entity, tile, (entity.kinds() + tile.kind).distinct())))
     }
     val finish = {
         if (!state.busy) {
@@ -172,7 +178,12 @@ internal fun EditPanel(
             }
         },
         close = finish,
-        save = { model.save(draft) { scope.launch { feedback.showSnackbar("Changes saved") } } },
+        save = {
+            model.save(draft) {
+                removed = null
+                scope.launch { feedback.showSnackbar("Changes saved") }
+            }
+        },
         feedback = feedback,
     ) {
         if (state.connectionEditor) {
@@ -254,13 +265,7 @@ internal fun EditPanel(
                                 previewingFavourites = true
                             },
                             edit = editTile,
-                            resize = { selected ->
-                                model.updateSetupDraft(draft.copy(favourites = draft.favourites.map { tile ->
-                                    if (tile.entity == selected.entity && tile.kind.resizable) {
-                                        tile.copy(wideOnTablet = !tile.wideOnTablet)
-                                    } else tile
-                                }))
-                            },
+                            resize = { model.updateSetupDraft(draft.resizeFavourite(it.entity)) },
                             remove = { tile ->
                                 val index = draft.favourites.indexOf(tile)
                                 if (index >= 0) {
@@ -268,23 +273,10 @@ internal fun EditPanel(
                                     model.updateSetupDraft(draft.copy(favourites = draft.favourites - tile))
                                 }
                             },
-                            move = { id, delta ->
-                                val tiles = draft.favourites.toMutableList()
-                                val group = tiles.firstOrNull { it.entity == id }?.kind?.homeGroup
-                                val onHome = tiles.indices.filter { tiles[it].showOnHome && tiles[it].kind.homeGroup == group }
-                                val position = onHome.indexOfFirst { tiles[it].entity == id }
-                                if (position >= 0 && position + delta in onHome.indices) {
-                                    java.util.Collections.swap(tiles, onHome[position], onHome[position + delta])
-                                    model.updateSetupDraft(draft.copy(favourites = tiles))
-                                }
-                            },
-                            undo = removed?.let { (index, tile) ->
+                            move = { id, delta -> model.updateSetupDraft(draft.moveFavourite(id, delta)) },
+                            undo = undoDraft?.let { restored ->
                                 {
-                                    val tiles = draft.favourites.toMutableList()
-                                    if (tiles.none { it.entity == tile.entity }) {
-                                        tiles.add(index.coerceIn(0, tiles.size), tile)
-                                        model.updateSetupDraft(draft.copy(favourites = tiles))
-                                    }
+                                    model.updateSetupDraft(restored)
                                     removed = null
                                 }
                             },
@@ -374,8 +366,8 @@ internal fun EditPanel(
             },
         )
     }
-    if (choosingPhotos) PhotoAlbumPicker(draft.idleAlbum?.id, model::browsePhotos, { album ->
+    if (choosingPhotos) PhotoAlbumPicker(draft.idleAlbum?.id, model::browsePhotos, model::touch, { album ->
         model.updateSetupDraft(draft.copy(idleAlbum = album))
         choosingPhotos = false
-    }, { choosingPhotos = false })
+    }, { model.touch(); choosingPhotos = false })
 }

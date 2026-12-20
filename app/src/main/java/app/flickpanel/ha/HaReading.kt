@@ -25,7 +25,7 @@ internal data class ReadingContent(val text: String, val truncated: Boolean) {
 internal val Entity.supportsReader: Boolean
     get() = when (domain) {
         "sensor" -> true
-        "input_text" -> !"password".equals(attributes.opt("mode") as? String, ignoreCase = true)
+        "input_text" -> !isPasswordInput
         else -> false
     }
 

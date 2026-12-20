@@ -55,7 +55,7 @@ internal data class MusicPlayback(
             pendingLabel?.let { return it }
             val state = status ?: return title
             val track = trackTitle ?: return state.label
-            return if (state == PlaybackStatus.PLAYING) track else "${state.label} · $track"
+            return if (state == PlaybackStatus.PLAYING) track else "${state.label}, $track"
         }
     val artist get() = current?.attributes?.let { it.text("media_artist") ?: it.text("media_album_name") }
     val features get() = entity?.mediaFeatures ?: 0L

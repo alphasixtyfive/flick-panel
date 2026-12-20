@@ -24,6 +24,7 @@ import app.flickpanel.ha.sameOrigin
 import app.flickpanel.ha.weather
 import app.flickpanel.ha.timerSecondsRemaining
 import app.flickpanel.ui.accentInk
+import app.flickpanel.ui.displayValue
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -149,6 +150,28 @@ class PanelPolicyTest {
         assertEquals("17:30 · Football practice", state.screensaverMessage)
         assertNull(state.copy(link = Link.OFFLINE).screensaverMessage)
         assertNull(state.copy(entities = mapOf(home.id to home)).screensaverMessage)
+    }
+
+    @Test fun passwordModeHidesPreviouslySavedValuesAndBothDisplayMessages() {
+        val id = "input_text.notice"
+        val config = PanelConfig(favourites = listOf(TileSpec(id, TileKind.VALUE)),
+            messageEntity = id, screensaverMessageEntity = id)
+        val message = Entity(id, "Welcome", JSONObject().put("mode", "text"))
+        val panel = PanelUi(layout = RoomLayout(config), link = Link.ONLINE, entities = mapOf(id to message))
+        val update = JSONObject("""{"c":{"input_text.notice":{"+":{"s":"0208","a":{"mode":"PASSWORD"}}}}}""")
+        val changed = panel.copy(entities = reduceEntities(panel.entities, update, setOf(id), initial = false))
+        val hidden = changed.entities.getValue(id)
+        assertFalse(hidden.available)
+        assertTrue(hidden.kinds().isEmpty())
+        assertEquals("Unavailable", displayValue(changed.entity(id)))
+        assertNull(changed.message)
+        assertNull(changed.screensaverMessage)
+
+        val restored = changed.copy(entities = mapOf(id to message))
+        assertEquals(listOf(TileKind.VALUE, TileKind.READER), message.kinds())
+        assertEquals("Welcome", displayValue(restored.entity(id)))
+        assertEquals("Welcome", restored.message)
+        assertEquals("Welcome", restored.screensaverMessage)
     }
 
     @Test fun configurationKeepsEverySavedCameraAndRoom() {

@@ -38,6 +38,18 @@ import app.flickpanel.PanelUi
 import app.flickpanel.validateConnectionInput
 
 @Composable
+internal fun SetupReadError(modifier: Modifier, retry: () -> Unit) {
+    Column(
+        modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Couldn’t read the saved setup", style = MaterialTheme.typography.titleLarge)
+        Button(onClick = retry) { Text("Try again") }
+    }
+}
+
+@Composable
 internal fun ConnectionForm(
     state: PanelUi,
     connect: (String, String, String, String) -> Unit,

@@ -176,8 +176,11 @@ class HaSessionTest {
                 fixture.power = "925"
                 assertTrue(fixture.disconnect())
                 val offline = withTimeout(6_000) { client.connectionState.first { it.link == Link.OFFLINE } }
-                assertEquals("840", offline.entities.getValue("sensor.power").state)
+                assertTrue(offline.entities.isEmpty())
+                assertEquals(first.lastUpdateMillis, offline.lastUpdateMillis)
+                assertEquals("840", offline.lastKnown.getValue("sensor.power").state)
                 val recovered = withTimeout(6_000) { client.connectionState.first { it.link == Link.ONLINE } }
+                assertTrue(recovered.lastKnown.isEmpty())
                 assertEquals("925", recovered.entities.getValue("sensor.power").state)
                 assertEquals(2, fixture.connections.get())
             } finally {

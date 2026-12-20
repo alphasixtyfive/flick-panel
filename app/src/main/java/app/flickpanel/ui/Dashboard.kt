@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,10 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +55,7 @@ import app.flickpanel.Page
 import app.flickpanel.PanelUi
 import app.flickpanel.PanelViewModel
 import app.flickpanel.config.TileKind
-import app.flickpanel.ha.Entity
+import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.Link
 
 internal const val tabletWidthDp = 840
@@ -69,16 +64,21 @@ private val inlineTabsWidth = 400.dp
 private val inlineAlertWidth = 230.dp
 private val navigationGap = 16.dp
 
+internal data class DashboardPreview(val close: () -> Unit, val edit: (TileSpec) -> Unit)
+
 @Composable
-internal fun Dashboard(state: PanelUi, model: PanelViewModel, closePreview: (() -> Unit)? = null) {
+internal fun Dashboard(state: PanelUi, model: PanelViewModel, layoutPreview: DashboardPreview? = null) {
     val colors = MaterialTheme.colorScheme
-    val preview = closePreview != null
+    val preview = layoutPreview != null
     var roomId by rememberSaveable { mutableStateOf<String?>(null) }
     val pages = rememberSaveableStateHolder()
     val favourites = state.config.favourites
     val weather = remember(favourites) { favourites.firstOrNull { it.kind == TileKind.WEATHER } }
     val homeTiles = remember(favourites, weather) { favourites.filter { it.showOnHome && it != weather } }
-    val alerts = if (state.page == Page.FAVOURITES) state.activeHomeBadges() else emptyList()
+    val alerts = remember(state.page, state.link, state.config.homeBadges, state.entities) {
+        if (state.page == Page.FAVOURITES) state.activeHomeBadges() else emptyList()
+    }
+    val message = remember(state.link, state.config.messageEntity?.let(state.entities::get)) { state.message }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= tabletWidthDp.dp
         val compact = maxWidth < mediumWindowWidthDp.dp
@@ -97,16 +97,26 @@ internal fun Dashboard(state: PanelUi, model: PanelViewModel, closePreview: (() 
         Column(Modifier.widthIn(max = panelMaxWidth).fillMaxSize().padding(horizontal = side)) {
             DashboardHeader(
                 if (preview) "Preview" else "Home",
-                weather?.let { state.entity(it.entity) },
+                summary = { prominent ->
+                    if (state.link == Link.ONLINE) {
+                        WeatherSummary(weather?.let { state.entities[it.entity] }, prominent = prominent)
+                    } else {
+                        ConnectionStatus(
+                            state.link, state.serverAddress != null, state.lastUpdateMillis,
+                            expanded = wide && fontScale <= 1.25f, preview = preview,
+                            retry = model::retryConnection, openConnection = model::showConnectionUnlock,
+                        )
+                    }
+                },
                 wide = wide,
                 short = short,
                 stacked = compact && !short && (fontScale >= 1.3f || narrow),
                 alerts = if (alertsInHeader) alerts else emptyList(),
                 preview = preview,
-                headerAction = closePreview ?: model::showUnlock,
+                headerAction = layoutPreview?.close ?: model::showUnlock,
                 idle = if (preview) null else model::showIdleScreen,
             )
-            state.message?.let { message ->
+            if (message != null) {
                 Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Notifications, null, tint = colors.primary, modifier = Modifier.size(21.dp))
@@ -114,14 +124,16 @@ internal fun Dashboard(state: PanelUi, model: PanelViewModel, closePreview: (() 
                         overflow = TextOverflow.Ellipsis)
                 }
             }
-            ConnectionStatus(state.link, state.serverAddress != null, preview, model::retryConnection, model::showConnectionUnlock)
             Row(
                 Modifier.fillMaxWidth().padding(top = if (short) 10.dp else 24.dp)
                     .heightIn(min = if (short) dashboardPillHeight else 56.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(navigationGap),
             ) {
-                DashboardNavigation(state.page, short, if (preview) null else model::selectPage, Modifier.weight(1f))
+                if (preview) {
+                    Text("Tap a tile to edit it", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurfaceVariant)
+                } else DashboardNavigation(state.page, short, model::selectPage, Modifier.weight(1f))
                 if (alertsInNavigation) HomeWarnings(
                     alerts, Modifier.widthIn(max = inlineAlertWidth), prominent = !short, iconOnly = alertIcon,
                 )
@@ -135,7 +147,7 @@ internal fun Dashboard(state: PanelUi, model: PanelViewModel, closePreview: (() 
                     Page.FAVOURITES -> Favourites(
                         homeTiles, state, model, tileColumns, body,
                         alerts = if (alertsInNavigation || alertsInHeader) emptyList() else alerts,
-                        preview = preview,
+                        previewEdit = layoutPreview?.edit,
                     )
                 }
             }
@@ -143,38 +155,10 @@ internal fun Dashboard(state: PanelUi, model: PanelViewModel, closePreview: (() 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ConnectionStatus(
-    link: Link, hasConnection: Boolean, preview: Boolean, retry: () -> Unit, openConnection: () -> Unit,
-) {
-    val status = when (link) {
-        Link.OFFLINE -> if (hasConnection) "Home Assistant is offline" else "Home Assistant connection needs setup"
-        Link.CONNECTING -> "Connecting to Home Assistant…"
-        Link.AUTH_REJECTED -> "Home Assistant rejected the token"
-        Link.ONLINE -> return
-    }
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            status, Modifier.align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        when (link) {
-            Link.OFFLINE -> TextButton(onClick = if (hasConnection) retry else openConnection, enabled = !preview,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(if (hasConnection) "Retry" else "Set up connection") }
-            Link.AUTH_REJECTED -> TextButton(onClick = openConnection, enabled = !preview,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Replace token") }
-            else -> Unit
-        }
-    }
-}
-
 @Composable
 private fun DashboardHeader(
-    title: String, weather: Entity?, wide: Boolean, short: Boolean, stacked: Boolean,
+    title: String, summary: @Composable (Boolean) -> Unit,
+    wide: Boolean, short: Boolean, stacked: Boolean,
     alerts: List<ActiveHomeBadge>, preview: Boolean, headerAction: () -> Unit, idle: (() -> Unit)?,
 ) {
     val padding = if (short) 6.dp else if (wide) 22.dp else 18.dp
@@ -205,7 +189,7 @@ private fun DashboardHeader(
     val details: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(if (prominent) 34.dp else 11.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            WeatherSummary(weather, prominent = prominent)
+            summary(prominent)
             HeaderClock(prominent, idle)
         }
     }
@@ -240,7 +224,7 @@ private fun DashboardHeader(
 }
 
 @Composable
-private fun DashboardNavigation(current: Page, short: Boolean, selectPage: ((Page) -> Unit)?, modifier: Modifier) {
+private fun DashboardNavigation(current: Page, short: Boolean, selectPage: (Page) -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
@@ -272,7 +256,7 @@ private fun DashboardNavigation(current: Page, short: Boolean, selectPage: ((Pag
                     else -> Modifier
                 }
                 val tab = width.clip(CircleShape)
-                    .selectable(selected, enabled = selectPage != null, role = Role.Tab, onClick = { selectPage?.invoke(page) })
+                    .selectable(selected, role = Role.Tab, onClick = { selectPage(page) })
                     .background(if (selected) colors.secondaryContainer else Color.Transparent)
                     .heightIn(min = if (stacked) 56.dp else dashboardPillHeight)
                     .padding(horizontal = if (stacked) compactPadding else 12.dp, vertical = 6.dp)

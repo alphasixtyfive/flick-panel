@@ -11,6 +11,7 @@ import app.flickpanel.config.PanelConfigCodec
 import app.flickpanel.config.TileKind
 import app.flickpanel.config.TileSpec
 import app.flickpanel.ha.signedIntercomUrl
+import app.flickpanel.ha.intercomRequestPath
 import app.flickpanel.ha.CameraCapabilities
 import app.flickpanel.ha.Entity
 import app.flickpanel.ha.HaHttp
@@ -160,10 +161,24 @@ class CameraIntercomTest {
     }
 
     @Test
+    fun signedQueryMatchesTheNamedSourceWhenOpeningTheSocket() {
+        val server = "https://ha.example.test/panel/".toHttpUrl()
+        val path = intercomRequestPath("Gate SD")
+        assertEquals("/api/webrtc/ws?url=Gate%20SD", path)
+        for (signed in listOf("$path&authSig=test", "/api/webrtc/ws?url=Gate+SD&authSig=test")) {
+            assertEquals("https://ha.example.test/panel$path&authSig=test",
+                signedIntercomUrl(server, signed, "Gate SD").toString())
+        }
+        assertNull(signedIntercomUrl(server, "$path&authSig=test", "Other"))
+        assertNull(signedIntercomUrl(server, "$path&url=Other&authSig=test", "Gate SD"))
+        assertNull(signedIntercomUrl(server, "$path&authSig=a&authSig=b", "Gate SD"))
+    }
+
+    @Test
     fun proxyUrlUsesOnlyTheSignedHomeAssistantPathAndAStreamName() {
         val server = "https://ha.example.test/panel/".toHttpUrl()
         val url = signedIntercomUrl(server, "/api/webrtc/ws?authSig=test&server=https://other.test", "Gate SD")
-        assertEquals("https://ha.example.test/panel/api/webrtc/ws?authSig=test&url=Gate%20SD", url.toString())
+        assertEquals("https://ha.example.test/panel/api/webrtc/ws?url=Gate%20SD&authSig=test", url.toString())
         assertNull(signedIntercomUrl(server, "https://other.test/api/webrtc/ws?authSig=test", "gate"))
         assertNull(signedIntercomUrl(server, "/api/webrtc/ws?token=test", "gate"))
         assertNull(signedIntercomUrl(server, "/api/webrtc/ws?authSig=test", "rtsp://example.test/stream"))

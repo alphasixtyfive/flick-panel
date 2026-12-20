@@ -177,7 +177,6 @@ private fun CameraActionButton(action: CameraAction, state: PanelUi, compact: Bo
         pending = control.pending,
         background = background,
         foreground = if (accent == null) Color.White else accentInk(accent, background, Color.White),
-        statusColor = if (accent == null) viewerMuted else accentInk(accent, viewerSurface, viewerMuted, minimumContrast = 4.5f),
     )
 }
 
@@ -191,9 +190,9 @@ private fun CameraActionsMenu(actions: List<CameraAction>, state: PanelUi, runAc
                 val control = cameraActionPresentation(action, state)
                 DropdownMenuItem(
                     text = {
-                        Column {
-                            Text(control.label)
-                            control.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(control.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            control.status?.let { Text(it, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
                         }
                     },
                     leadingIcon = control.icon?.let { symbol ->
@@ -255,15 +254,14 @@ private fun ViewerAction(
     pending: Boolean = false,
     background: Color,
     foreground: Color,
-    statusColor: Color = viewerMuted,
 ) {
     val primarySize = if (compact) 64.dp else 72.dp
     val diameter = if (primary) primarySize else primarySize - 8.dp
-    val width = if (compact) 96.dp else 116.dp
+    val width = if (compact) 96.dp else 124.dp
     val captionStyle = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
     val caption = icon != null || pending
-    val container = if (enabled) background else viewerSurface
-    val content = if (enabled) foreground else viewerMuted
+    val container = if (enabled || pending) background else viewerSurface
+    val content = if (enabled || pending) foreground else viewerMuted
     Surface(
         onClick = tap,
         enabled = enabled,
@@ -295,11 +293,6 @@ private fun ViewerAction(
                     color = if (enabled) Color.White else viewerMuted,
                     style = captionStyle, textAlign = TextAlign.Center,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (status != null) {
-                Text(status, Modifier.background(viewerSurface, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
-                    .clearAndSetSemantics {}, color = statusColor, style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -336,7 +329,7 @@ private fun CameraHeader(
 ) {
     val statusLabel = testResult?.label ?: when {
         startingCall -> if (narrow) "Connecting…" else "Connecting call…"
-        micOn -> "Live · Mic on"
+        micOn -> "Live with mic"
         status == CameraStatus.UNAVAILABLE -> "Unavailable"
         else -> status.label
     }

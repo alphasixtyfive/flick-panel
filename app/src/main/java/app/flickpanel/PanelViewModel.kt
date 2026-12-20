@@ -75,8 +75,6 @@ import okhttp3.HttpUrl
 import org.json.JSONObject
 import kotlin.math.abs
 
-private const val setupIdleMillis = 5 * 60_000L
-
 internal class PanelViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val store = PanelStore(application)
     private val _ui = MutableStateFlow(PanelUi())
@@ -100,7 +98,9 @@ internal class PanelViewModel(application: Application, private val savedState: 
         if (foreground) showIdleScreen()
     }
     private val setupIdle = InactivityTimer(viewModelScope, SystemClock::elapsedRealtime) {
-        if (foreground && _ui.value.editor) relock()
+        if (foreground) {
+            if (_ui.value.unlocking) cancelUnlock() else if (_ui.value.editor) relock()
+        }
     }
     private val _setupDraft = mutableStateOf<PanelConfig?>(null)
     val setupDraft: State<PanelConfig?> = _setupDraft
@@ -131,9 +131,25 @@ internal class PanelViewModel(application: Application, private val savedState: 
         private set
 
     init {
+        loadPanel()
+    }
+
+    fun retryStartup() {
+        if (_ui.value.startupFailed) loadPanel()
+    }
+
+    private fun loadPanel() {
+        _ui.update { it.copy(loading = true, startupFailed = false) }
         viewModelScope.launch {
+            val saved = try {
+                withContext(Dispatchers.IO) { store.read() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _ui.update { it.copy(loading = false, startupFailed = true) }
+                return@launch
+            }
             safely {
-                val saved = withContext(Dispatchers.IO) { store.read() }
                 _ui.update { it.copy(
                     loading = false,
                     configured = saved.configured,
@@ -142,7 +158,6 @@ internal class PanelViewModel(application: Application, private val savedState: 
                 ) }
                 if (saved.credentials != null) setupClient(saved.credentials, saved.remote)
             }
-            _ui.update { it.copy(loading = false) }
             touch()
             offerUpdateUnlock()
         }
@@ -166,11 +181,17 @@ internal class PanelViewModel(application: Application, private val savedState: 
         }
     }
 
+    fun resumed(value: Boolean) {
+        session.resumed(value)
+        if (value) refreshTaskMode() else relock()
+    }
+
     fun touch() {
         if (!foreground) return
         val current = _ui.value
-        if (current.editor) {
-            setupIdle.restart(setupIdleMillis)
+        val timeout = current.setupTimeoutMillis
+        if (timeout != null) {
+            setupIdle.restart(timeout)
         } else if (current.showingDashboard && current.config.idleSeconds > 0) {
             dashboardIdle.restart(current.config.idleSeconds * 1_000L)
         }
@@ -195,6 +216,10 @@ internal class PanelViewModel(application: Application, private val savedState: 
         _ui.update { it.copy(clock = true) }
     }
 
+    fun updateClockPeriod(night: Boolean) {
+        _ui.update { if (it.clock && it.night != night) it.copy(night = night) else it }
+    }
+
     fun selectPage(page: Page) {
         _ui.update { it.copy(page = page) }
         if (page == Page.ROOMS) showRoomControls()
@@ -214,15 +239,24 @@ internal class PanelViewModel(application: Application, private val savedState: 
         client?.retry()
     }
 
+    fun refreshTaskMode() {
+        val mode = getApplication<Application>().panelTaskMode
+        if (mode == _ui.value.taskMode) return
+        _ui.update { it.copy(taskMode = mode) }
+        if (_ui.value.editor || _ui.value.unlocking) relock()
+    }
+
     fun showUnlock() = showUnlock(openConnection = false)
 
     fun showConnectionUnlock() = showUnlock(openConnection = true)
 
     private fun showUnlock(openConnection: Boolean) {
-        if (!_ui.value.showingDashboard) return
+        if (!foreground || !_ui.value.showingDashboard) return
+        refreshTaskMode()
         cancelIdle()
         unlockConnection = openConnection
         _ui.update { it.copy(unlocking = true, error = null) }
+        touch()
     }
 
     fun unlock(pin: String) {
@@ -231,8 +265,9 @@ internal class PanelViewModel(application: Application, private val savedState: 
         val app = _ui.value.appUnlockPackage
         submitSettingsOperation {
             if (!validPin(pin)) throw HaProblem("Enter your 4 to 8 digit PIN")
-            if (!withContext(Dispatchers.IO) { store.verify(pin) }) throw HaProblem("Incorrect setup PIN")
+            val correct = withContext(Dispatchers.IO) { store.verify(pin) }
             if (epoch != securityEpoch || !foreground) return@submitSettingsOperation
+            if (!correct) throw HaProblem("Incorrect setup PIN")
             if (app == null) openEditor(connection = unlockConnection)
             else {
                 relock()
@@ -273,6 +308,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
 
     private fun openEditor(connection: Boolean = false) {
         unlockConnection = false
+        setupIdle.cancel()
         resumedUpdate = savedState.remove<Bundle>(pendingUpdateKey)?.pendingPanelRelease()?.takeUnless { connection }
         _ui.update { it.copy(
             unlocking = false, editor = true, connectionEditor = connection,
@@ -344,7 +380,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
 
     fun connect(address: String, token: String, pin: String, confirmation: String) {
         val current = _ui.value
-        if (current.configured && !current.editor) return
+        if (current.loading || current.startupFailed || (current.configured && !current.editor)) return
         val epoch = securityEpoch
         submitSettingsOperation {
             val input = validateConnectionInput(address, token, pin, confirmation, needsPin = !current.configured)
@@ -671,7 +707,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
     }
 
     fun toggle(entity: Entity, checked: Boolean) = commands.send(entity, if (checked) "turn_on" else "turn_off",
-        pending = if (checked) "On" else "Off", matches = { it.state == if (checked) "on" else "off" })
+        pending = if (checked) "Turning on…" else "Turning off…", matches = { it.state == if (checked) "on" else "off" })
 
     fun dim(entity: Entity, level: Int) {
         val value = level.coerceIn(0, 100)
@@ -683,7 +719,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
     fun fanPower(id: String, turnOn: Boolean) {
         val fan = _ui.value.entities[id] ?: return
         val service = fan.fanPowerService(turnOn) ?: return
-        commands.send(fan, service, pending = if (turnOn) "On" else "Off",
+        commands.send(fan, service, pending = if (turnOn) "Turning on…" else "Turning off…",
             matches = { it.state == if (turnOn) "on" else "off" })
     }
 
@@ -843,7 +879,7 @@ internal class PanelViewModel(application: Application, private val savedState: 
         musicPages.evictAll()
         roomControlsRequested = _ui.value.page == Page.ROOMS
         _ui.update { it.copy(
-            entities = emptyMap(), layout = RoomLayout(it.config),
+            entities = emptyMap(), lastKnown = emptyMap(), lastUpdateMillis = null, layout = RoomLayout(it.config),
             link = Link.CONNECTING, serverAddress = credentials.server.toString(),
             remoteName = remote?.name,
             brightnessPercent = null,
@@ -858,9 +894,12 @@ internal class PanelViewModel(application: Application, private val savedState: 
     private fun updateConnection(state: HaConnectionState) {
         val (link, entities) = state
         val previous = _ui.value
-        _ui.update { it.copy(link = link, entities = entities) }
+        _ui.update { it.copy(link = link, entities = entities, lastKnown = state.lastKnown, lastUpdateMillis = state.lastUpdateMillis) }
         if (link != Link.ONLINE) {
-            if (previous.link == Link.ONLINE) trends.pause()
+            if (previous.link == Link.ONLINE) {
+                commands.cancel()
+                trends.pause()
+            }
             return
         }
         if (previous.link != Link.ONLINE && previous.catalogue.entries.isEmpty() &&
@@ -873,7 +912,6 @@ internal class PanelViewModel(application: Application, private val savedState: 
     }
 
     private fun applyRemoteCommand(command: PanelCommand) {
-        if (!foreground) return
         val current = _ui.value
         if (command is PanelCommand.LaunchApp) {
             if (!current.acceptsRemoteCommands) return
@@ -892,24 +930,25 @@ internal class PanelViewModel(application: Application, private val savedState: 
     }
 
     fun openApp(packageName: String) {
-        if (foreground && _ui.value.showingDashboard) requestAppLaunch(packageName)
+        if (_ui.value.showingDashboard) requestAppLaunch(packageName)
     }
 
     private fun requestAppLaunch(packageName: String) {
         val current = _ui.value
         val shortcut = current.appShortcut(packageName) ?: return
-        if (appLaunchBlocked()) return
         if (!shortcut.requiresAppPin) {
             launchApp(packageName, current.label(shortcut))
-        } else if (current.showingDashboard) {
+        } else if (current.showingDashboard && !appLaunchBlocked()) {
             cancelIdle()
             _ui.update { it.copy(unlocking = true, appUnlockPackage = packageName, error = null) }
+            touch()
         }
     }
 
     private fun appLaunchBlocked(): Boolean {
-        if (!getApplication<Application>().isPanelTaskLocked) return false
-        _ui.update { it.copy(error = "Unpin Flick Panel to open another app") }
+        if (!session.interactive) return true
+        val message = getApplication<Application>().panelTaskMode.restriction("open another app") ?: return false
+        _ui.update { it.copy(error = message) }
         return true
     }
 

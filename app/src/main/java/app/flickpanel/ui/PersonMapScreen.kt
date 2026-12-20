@@ -1,5 +1,8 @@
 package app.flickpanel.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +14,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
@@ -24,7 +29,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,33 +41,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import app.flickpanel.ha.PersonLocation
-import java.io.IOException
 
-internal enum class MapCredits(val label: String, val link: String) {
-    NATURAL_EARTH("Made with Natural Earth", "https://www.naturalearthdata.com/about/terms-of-use/"),
-    OPEN_STREET_MAP("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"),
-}
+internal const val mapCredit = "© OpenStreetMap contributors"
+internal const val mapCopyright = "https://www.openstreetmap.org/copyright"
 
 @Composable
 internal fun PersonMapScreen(
-    maps: OfflineMapAssets, title: String, location: PersonLocation?, close: () -> Unit, status: String? = null,
+    title: String, location: PersonLocation?, close: () -> Unit, status: String? = null,
+    source: MapTiles = OsmTiles.get(LocalContext.current.cacheDir),
+    reduceMotion: Boolean = false,
 ) {
-    val colours = mapColours()
     BoxWithConstraints(
-        Modifier.fillMaxSize().clipToBounds().background(colours.water),
+        Modifier.fillMaxSize().clipToBounds().background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
     ) {
         if (location == null) EmptyState("Location unavailable", null)
-        else LoadPersonMap(maps, location, colours)
+        else InteractivePersonMap(source, location, reduceMotion)
         val inset = if (maxHeight < 480.dp || maxWidth < 600.dp) 16.dp else 24.dp
         val statusWidth = minOf(144.dp, maxWidth / 3)
         Row(
@@ -84,82 +87,73 @@ internal fun PersonMapScreen(
     }
 }
 
+private data class ZoomTarget(val level: Double, val anchor: Offset, val origin: MapViewport)
+
 @Composable
-private fun LoadPersonMap(maps: OfflineMapAssets, location: PersonLocation, colours: MapColours) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var basemap by remember(maps) { mutableStateOf(maps.cachedBasemap) }
-    var failed by remember(maps) { mutableStateOf(false) }
-    LaunchedEffect(maps, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (basemap != null) return@repeatOnLifecycle
-            failed = false
-            try {
-                basemap = maps.basemap()
-            } catch (_: IOException) {
-                failed = true
-            }
-        }
+private fun InteractivePersonMap(source: MapTiles, location: PersonLocation, reduceMotion: Boolean) {
+    val density = LocalDensity.current.density
+    val pin = MapViewport.opening(location)
+    val camera = remember { mutableStateOf(pin) }
+    var viewport by camera
+    var following by remember { mutableStateOf(true) }
+    var target by remember { mutableStateOf<ZoomTarget?>(null) }
+    val requested = target?.level ?: viewport.zoom
+
+    fun zoomBy(step: Int, anchor: Offset = Offset.Zero) {
+        val from = target?.level ?: viewport.zoom
+        val level = (from + step).coerceIn(minMapZoom, maxMapZoom)
+        if (level != from) target = ZoomTarget(level, anchor, viewport)
     }
 
-    val map = basemap
-    val pin = location.mapPoint()
-    val region = map?.regions?.firstOrNull { it.bounds.contains(pin) }
-    val cachedDetail = remember(maps, region) { region?.let(maps::cachedDetail) }
-    var detail by remember(maps, region) { mutableStateOf(cachedDetail) }
-    var detailReady by remember(maps, region) { mutableStateOf(region == null || cachedDetail != null) }
-    LaunchedEffect(maps, region, lifecycle) {
-        if (region == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (!detailReady) {
-                detail = try {
-                    maps.detail(region)
-                } catch (_: IOException) {
-                    null
+    LaunchedEffect(pin) {
+        if (following) viewport = pin.copy(zoom = viewport.zoom)
+    }
+    LaunchedEffect(target, density, reduceMotion) {
+        val goal = target ?: return@LaunchedEffect
+        val start = viewport.zoom
+        if (!reduceMotion) {
+            animate(0f, 1f, animationSpec = tween(210)) { fraction, _ ->
+                if (target == goal) {
+                    viewport = viewport.zoomTo(start + (goal.level - start) * fraction, goal.anchor, density)
                 }
-                detailReady = true
             }
         }
+        if (target == goal) {
+            viewport = viewport.zoomTo(goal.level, goal.anchor, density)
+            target = null
+        }
     }
-
-    if (map != null && detailReady) {
-        InteractivePersonMap(map, detail, location, colours)
-    } else {
-        if (failed) EmptyState("Map unavailable", null) else CircularProgressIndicator()
-    }
-}
-
-@Composable
-private fun InteractivePersonMap(
-    map: OfflineBasemap, detail: OfflineDetail?, location: PersonLocation, colours: MapColours,
-) {
-    val pin = location.mapPoint()
-    val minimumSpan = if (detail == null) .24f else .006f
-    val preferredSpan = if (detail == null) .35f else .016f
-    val openingSpan = maxOf(preferredSpan, ((location.accuracyMetres ?: 0.0) * 4 / metresPerLatitudeDegree).toFloat())
-        .coerceAtMost(maximumMapSpan)
-    var viewport by remember(detail) { mutableStateOf(MapViewport(pin, openingSpan)) }
-    var followsPerson by remember(detail) { mutableStateOf(true) }
-    LaunchedEffect(pin, followsPerson) {
-        if (followsPerson) viewport = viewport.copy(centre = pin)
-    }
-    PersonMapCanvas(map, detail, location, viewport, minimumSpan, colours) { origin, centroid, pan, zoom, limit ->
-        followsPerson = false
-        viewport = viewport.transform(origin, centroid, pan, zoom, limit)
-    }
-    MapViewerControls(if (detail == null) MapCredits.NATURAL_EARTH else MapCredits.OPEN_STREET_MAP) {
-        ViewerIconButton(Icons.Rounded.Add, "Zoom in", enabled = viewport.latitudeSpan > minimumSpan,
-            onClick = { viewport = viewport.copy(latitudeSpan = (viewport.latitudeSpan / 1.6f).coerceAtLeast(minimumSpan)) })
-        ViewerIconButton(Icons.Rounded.Remove, "Zoom out", enabled = viewport.latitudeSpan < maximumMapSpan,
-            onClick = { viewport = viewport.copy(latitudeSpan = (viewport.latitudeSpan * 1.6f).coerceAtMost(maximumMapSpan)) })
-        ViewerIconButton(Icons.Rounded.MyLocation, "Centre on person", onClick = {
-            followsPerson = true
-            viewport = MapViewport(pin, openingSpan)
-        })
+    PersonMapCanvas(
+        source, pin, location.accuracyMetres, camera, animating = target != null,
+        doubleTap = { anchor ->
+            following = false
+            zoomBy(1, anchor)
+        },
+        transform = { anchor, pan, factor ->
+            // Use the last input even when several events arrive before the next draw.
+            target = null
+            following = false
+            viewport = viewport.transform(Offset.Zero, anchor, pan, factor, density)
+        },
+    )
+    // Keep layout and button state out of the frame loop. Update the scale once the view settles.
+    MapOverlay(mapScale((target?.origin ?: viewport).metresPerDp)) {
+        ViewerIconButton(Icons.Rounded.Add, "Zoom in", enabled = requested < maxMapZoom,
+            onClick = { zoomBy(1) })
+        ViewerIconButton(Icons.Rounded.Remove, "Zoom out", enabled = requested > minMapZoom,
+            onClick = { zoomBy(-1) })
+        ViewerIconButton(Icons.Rounded.MyLocation, "Centre on person",
+            modifier = Modifier.semantics { stateDescription = if (following) "Following" else "Free pan" },
+            selected = following, onClick = {
+                target = null
+                following = true
+                viewport = pin
+            })
     }
 }
 
 @Composable
-private fun MapViewerControls(attribution: MapCredits, tools: @Composable () -> Unit) {
+private fun MapOverlay(scale: MapScale, tools: @Composable () -> Unit) {
     val openLink = rememberOpenWebLink()
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val short = maxHeight < 340.dp
@@ -175,16 +169,32 @@ private fun MapViewerControls(attribution: MapCredits, tools: @Composable () -> 
         val reserved = if (short && maxWidth >= 360.dp) 168.dp else 60.dp
         Surface(
             Modifier.align(Alignment.BottomStart).padding(inset)
-                .widthIn(max = minOf(320.dp, (maxWidth - inset * 2 - reserved).coerceAtLeast(0.dp)))
+                .widthIn(max = minOf(390.dp, (maxWidth - inset * 2 - reserved).coerceAtLeast(0.dp)))
                 .heightIn(min = 48.dp)
-                .clickable(onClickLabel = "Map data credits") { openLink(attribution.link) },
+                .clickable(onClickLabel = "Map data credits") { openLink(mapCopyright) },
             shape = panelCardShape,
             color = viewerSurface,
             contentColor = Color.White,
         ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
-                Text(attribution.label, style = MaterialTheme.typography.labelSmall, color = Color(0xffccd5de))
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (this@BoxWithConstraints.maxWidth >= 560.dp) ScaleBar(scale)
+                Text(mapCredit, style = MaterialTheme.typography.labelSmall, color = Color(0xffe8eff5))
             }
+        }
+    }
+}
+
+@Composable
+private fun ScaleBar(scale: MapScale) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(mapDistance(scale.distanceMetres.toDouble()), style = MaterialTheme.typography.labelMedium)
+        Canvas(Modifier.width(scale.widthDp.dp).height(6.dp)) {
+            val stroke = 2.dp.toPx()
+            val end = size.width - stroke / 2
+            val y = size.height - stroke / 2
+            drawLine(Color.White, Offset(0f, y), Offset(size.width, y), stroke)
+            for (x in listOf(stroke / 2, end)) drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), stroke)
         }
     }
 }

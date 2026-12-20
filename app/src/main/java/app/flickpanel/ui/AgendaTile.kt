@@ -88,7 +88,7 @@ private fun TasksPreview(open: List<AgendaTask>, dates: AgendaDates, expanded: B
         }
         return
     }
-    val detail = listOfNotNull(first.due?.let(dates::dueText), "${open.size} to do").joinToString(" · ")
+    val detail = listOfNotNull(first.due?.let(dates::dueText), "${open.size} to do").joinToString(", ")
     AgendaPreviewItem(first.summary, detail)
     if (wide) open.getOrNull(1)?.let { next ->
         AgendaPreviewItem(next.summary, next.due?.let(dates::dueText), prominent = false)

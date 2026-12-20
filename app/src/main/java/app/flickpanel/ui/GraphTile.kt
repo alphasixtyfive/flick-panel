@@ -97,7 +97,7 @@ internal fun GraphTile(
                         val reading = displayValue(entity)
                         val summary = when {
                             message == null -> reading
-                            entity?.available == true -> "$reading · $message"
+                            entity?.available == true -> "$reading, $message"
                             else -> message
                         }
                         TileStatus(summary, maxLines = 1)

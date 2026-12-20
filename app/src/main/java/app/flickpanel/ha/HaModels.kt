@@ -48,7 +48,9 @@ internal data class Entity(
     val domain = id.substringBefore('.')
     val name get() = attributes.text("friendly_name") ?: id.substringAfter('.').replace('_', ' ')
         .replaceFirstChar { it.uppercase() }
-    val available get() = state.isNotBlank() && state != "unavailable" && (state != "unknown" || domain == "scene")
+    val isPasswordInput get() = domain == "input_text" && "password".equals(attributes.opt("mode") as? String, ignoreCase = true)
+    // A helper may switch to password mode after it was saved as a value tile or a display message.
+    val available get() = !isPasswordInput && state.isNotBlank() && state != "unavailable" && (state != "unknown" || domain == "scene")
     val unit get() = attributes.text("unit_of_measurement").orEmpty()
     val percentageReading get() = state.toFloatOrNull()?.takeIf { domain == "sensor" && unit == "%" && it in 0f..100f }
     val mediaFeatures get() = attributes.optLong("supported_features")
@@ -102,7 +104,7 @@ internal data class Entity(
         "cover" -> if (CoverAction.entries.any(::supportsCoverAction)) listOf(TileKind.COVER, TileKind.VALUE)
             else listOf(TileKind.VALUE)
         "binary_sensor" -> listOf(TileKind.VALUE)
-        "input_text" -> if (supportsReader) listOf(TileKind.VALUE, TileKind.READER) else listOf(TileKind.VALUE)
+        "input_text" -> if (isPasswordInput) emptyList() else listOf(TileKind.VALUE, TileKind.READER)
         "person" -> listOf(TileKind.PERSON)
         "input_button", "button", "scene", "script" -> listOf(TileKind.ACTION)
         "camera" -> listOf(TileKind.CAMERA)

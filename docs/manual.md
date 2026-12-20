@@ -7,7 +7,7 @@
 3. Open Flick Panel, enter your Home Assistant URL and token, then set a PIN for setup.
 4. Add a few tiles and tap **Save changes**. Close settings when you’re ready to use the dashboard. To reopen setup, tap **Settings** or hold **Home**, then enter the PIN.
 
-If the dashboard shows that Home Assistant is offline, tap **Retry** to reconnect immediately. If Home Assistant rejected the token, tap **Replace token**, unlock setup with your PIN, and paste a new token.
+Tap the amber **Offline** indicator beside the clock to reconnect immediately. If Home Assistant rejected the token, tap **Replace token**, unlock setup with your PIN, and paste a new token.
 
 Use HTTPS for remote connections. A private IPv4 address such as `http://192.168.1.5:8123` works on a LAN. Flick Panel stores the token using Android Keystore. To upgrade in place, install an APK signed with the same certificate. If you are moving from a development-signed Pilot APK to a signed release, export the layout before switching builds.
 
@@ -17,24 +17,35 @@ Tap the **Settings** gear in the top-right corner, enter the setup PIN, and open
 
 ## Favourites and rooms
 
-Choose **Add tile** in setup and search by entity name, ID, or room. Choose a tile format and optionally give it a shorter label. **Standard** and **Wide** set its size in the grid. Choose **Accent** on supported tiles to tint the tile and its icon, or to colour a graph line. **Theme** follows the panel's colours. To reorder a tile, drag its handle or tap the handle to move it one place. Use the tile menu to resize or remove it. **Undo removal** is available before saving. Tap **Preview layout** to see your draft on the full dashboard and check which tiles are visible at a glance. Close the preview to keep editing.
+Choose **Add tile** in setup and search by entity name, ID, or room. Choose a tile format and optionally give it a shorter label. **Standard** and **Wide** set its size in the grid. Choose **Accent** on supported tiles to tint the tile and its icon, or to colour a graph line. **Theme** follows the panel's colours. To reorder a tile, drag its handle or tap the handle to move it one place. On larger screens, the arrow buttons move a tile one place and the size button switches between Standard and Wide. The tile menu offers the same size choice when the button does not fit. Use the menu to remove a tile. **Undo removal** is available before saving. Tap **Preview layout** to see your draft on the full dashboard and check which tiles are visible at a glance. Tap a tile in the preview to edit it. Preview taps never send commands or open another app.
 
 Under **Rooms**, choose which Home Assistant areas to show and set their order. Open a room to hide, show, resize, rename, recolour, or reorder controls. A custom name applies to that room. Use **Find a hidden control** to search by name, entity ID, or type. A room can show up to 32 controls. If the room is full, tap **Replace** beside the control you want and choose which visible control it should take the place of. Use **Switch** or **Dimmer** for dimmable lights. **Use automatic layout** restores that room's defaults. **Heating controls** determines whether assigned thermostats appear in rooms.
 
-A button with a linked **Status timer** shows the remaining time and a progress fill while its timer runs.
+An action button shows its name once. A linked **Status timer** adds the remaining time and a progress fill while running. Pending actions show feedback until Home Assistant responds.
+
+If Home Assistant disconnects, the tablet shows the last update time beside **Offline**. A history icon marks the last readings. A broken link marks unavailable controls. These values stay in memory and clear if access is rejected. Device controls wait for a connection. Local app shortcuts still work, including their individual PIN checks.
 
 Choose **Icon** when editing a tile in Favourites or a room, then browse or search the built-in symbols. **Automatic** uses Flick Panel's default for that control.
 
 Wide displays show the room list beside the tiles. On a small display, tap the room name to choose another room.
 Swipe up in Favourites to see more tiles when they extend below the screen. The dots along the right edge show how far you have scrolled.
 
-To pin an installed app, choose **Add tile** and tap **Apps** in the header. Open **Panel → Android Home app** in setup to make Flick Panel the launcher on a dedicated tablet. The Android Home gesture brings you back after using another app.
+To pin an installed app, choose **Add tile** and tap **Apps** in the header. Open **Panel → Kiosk & pinning → Android Home app** in setup to make Flick Panel the launcher on a dedicated tablet. The Android Home gesture brings you back after using another app.
 
 Edit an app tile in **Setup → Favourites** and turn on **Require setup PIN** to ask for your existing PIN each time Flick Panel opens that shortcut. NewTube shortcuts start with PIN protection. This also applies to launch requests from Home Assistant when the dashboard is showing.
 
 ### Keep Flick Panel on screen
 
-On an existing tablet, open **Setup → Panel → Screen pinning → Android security settings**. Enable Android's app pinning and require the device PIN, pattern or password to unpin. Return to Flick Panel, tap **Pin Flick Panel**, and confirm in Android. Android shows the unpin gesture for the tablet's navigation mode. Unpin Flick Panel before opening another app, using backup and restore or installing an update. Set Flick Panel as the Android Home app if you also want the Home gesture to return to it.
+Open **Setup → Panel → Kiosk & pinning**. The status tells you whether Android has pinned the screen or a device administrator is running a managed kiosk.
+
+Leave pinning off to launch app shortcuts from the dashboard or Home Assistant. You can still require a setup PIN for individual shortcuts.
+
+- **Screen pinning** uses [Android’s app pinning controls](https://support.google.com/android/answer/9455138). Open **Android security settings**, set a device PIN, pattern or password, enable app pinning and require the device lock to unpin. Return to Flick Panel, unlock setup, choose **Pin Flick Panel** and confirm in Android. Check that the status says **Pinned by Android**. Test the unpin gesture and device lock before leaving the tablet unattended.
+- **Managed kiosk** is for tablets with an existing device administrator. The administrator must allowlist `app.flickpanel` for [Android lock task mode](https://developer.android.com/work/dpc/dedicated-devices/lock-task-mode). Launch the updated app in a new task after provisioning. Android can then lock it automatically. Confirm that the administrator can remove it from the allowlist to exit. The setup PIN cannot release a managed kiosk.
+
+While pinned or managed, app shortcuts, external links, Android settings, backup file selection and update installation are unavailable. **Android Home app** lets you choose the launcher separately.
+
+The PIN prompt closes after one minute without input. Setup locks after 90 seconds when pinned or managed, and after five minutes otherwise. Switching to another activity also locks setup. Unlock to return to unsaved layout edits.
 
 ### Example kitchen layout
 
@@ -66,7 +77,7 @@ See the [demo dashboard and room controls](screenshots/) for a starting point.
 | Image or Content reader | Show an image entity or open text such as a recipe from a sensor state or attribute. |
 | Weather or Camera | See conditions and temperature on a weather tile, or tap a camera preview to open live video. |
 
-The map works offline. It includes a worldwide overview and detailed road, park, and water data for north and central London and Varna. [Map data credits](../app/src/main/assets/offline_map/ATTRIBUTION.md)
+The map loads [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles as you browse. The map follows the panel’s light or dark theme automatically. Double tap a spot to zoom in there, pinch to adjust the view, or use the plus and minus buttons to zoom around the centre. Drag to explore and tap the crosshair to follow the person again. The current map stays visible while finer detail loads. The map needs internet access for new areas. The tablet caches recently viewed tiles. Tile requests reveal the area being viewed and your internet address to OpenStreetMap. Names, exact marker coordinates and Home Assistant credentials stay on the tablet.
 
 ## Cameras and talkback
 
@@ -84,6 +95,7 @@ Map the vacuum's segments to areas in its Home Assistant entity settings. Flick 
 
 - **Appearance** has Graphite, Charcoal amber, Porcelain, and Android colours, plus **Higher contrast** and **Reduce motion**.
 - Under **Panel → Home Assistant**, choose a text source for **Home message** or select the sensor states that should appear as **Home alerts**. When an alert supplies named entries in its `items` attribute, Flick Panel shows the count next to the alert name. Tap the alert to read the entries.
+- With **Wall display** on, automatic screensaver brightness dims to at most 8% between 22:00 and 07:00 local time. A manual screensaver level overrides the schedule. The dashboard brightness stays unchanged.
 - Set **Panel → Display → Idle photos** to a Home Assistant media folder or an album exposed by your Home Assistant server. Choose **Use this folder** and save, then tap the dashboard clock to preview it.
 - Under **Panel → Display → Screensaver message**, choose a Home Assistant text sensor or input text. The message appears beneath the date on the photo clock. The dashboard has a separate **Home message** setting.
 - **Dashboard brightness** can follow Android or use a fixed level. **Screensaver brightness** sets the backlight for the clock and photos. **Reset** returns to 55% for photos or 13% for the clock alone. **Wall display** keeps Flick Panel awake while it is visible.

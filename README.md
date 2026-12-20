@@ -13,6 +13,8 @@ Flick Panel is a Home Assistant dashboard for Android tablets. Put the lights, b
 - Play and browse music, check off shopping items, see upcoming events, and open recipes or other Home Assistant text.
 - Show sensor readings, percentages, graphs, weather, and alerts. Use the idle screen as a clock or photo frame.
 
+For a shared tablet, see [Android pinning and managed kiosk mode](docs/manual.md#keep-flick-panel-on-screen).
+
 ## Example setups
 
 - **Kitchen panel.** Keep a light dimmer, the shopping list, the shared calendar and the kitchen speaker on Favourites. Put the rest of the lights, blinds and thermostat in the Kitchen room.

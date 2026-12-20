@@ -17,15 +17,15 @@ class AgendaDatesTest {
     @Test fun dueLabelsUseTheLocalDayAndDistinguishOverdueTasks() {
         assertEquals("Due today", dates.dueText(AgendaMoment.AllDay(today)))
         val dueTomorrow = AgendaMoment.Timed(Instant.parse("2026-11-22T01:05:00Z"))
-        assertEquals("Due tomorrow · 01:05", dates.dueText(dueTomorrow))
-        assertTrue(dates.dueText(AgendaMoment.AllDay(today.minusDays(1))).startsWith("Overdue · "))
+        assertEquals("Due tomorrow at 01:05", dates.dueText(dueTomorrow))
+        assertTrue(dates.dueText(AgendaMoment.AllDay(today.minusDays(1))).startsWith("Overdue, "))
     }
 
     @Test fun anOngoingEventStaysInTodaysAgenda() {
         val event = AgendaEvent("Overnight trip", AgendaMoment.Timed(Instant.parse("2026-11-20T23:00:00Z")),
             AgendaMoment.Timed(Instant.parse("2026-11-21T09:00:00Z")))
         assertEquals(today, dates.eventDay(event))
-        assertEquals("Today · In progress", dates.eventSubtitle(event))
-        assertTrue(dates.dayHeading(today).startsWith("Today · "))
+        assertEquals("Today, In progress", dates.eventSubtitle(event))
+        assertTrue(dates.dayHeading(today).startsWith("Today, "))
     }
 }

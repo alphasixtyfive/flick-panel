@@ -13,6 +13,7 @@ import app.flickpanel.ha.canRunVacuum
 import app.flickpanel.ha.parseServer
 import app.flickpanel.ha.vacuumBatteryPercent
 import app.flickpanel.ha.vacuumPrimaryAction
+import app.flickpanel.ui.undoRemoval
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,6 +46,17 @@ class VacuumTest {
         val opened = dashboard.showViewer(PanelViewer.Vacuum(tile.entity))
         assertEquals(dashboard.liveEntityIds(roomsRequested = false) + tile.vacuumMap!!,
             opened.liveEntityIds(roomsRequested = false))
+    }
+
+    @Test fun undoPreservesTileOrderAndCannotReplaceANewVacuumOrDuplicateAShortcut() {
+        val app = TileSpec("app:org.example.player", TileKind.APP, appPin = true)
+        val light = TileSpec("light.desk", TileKind.TOGGLE)
+        val draft = PanelConfig(favourites = listOf(light, app))
+        val restored = checkNotNull(draft.undoRemoval(1, tile))
+        assertEquals(listOf(light, tile, app), restored.favourites)
+        assertNull(restored.undoRemoval(1, tile.copy(entity = "vacuum.second")))
+        assertNull(draft.undoRemoval(0, app.copy(appPin = false)))
+        assertEquals(restored, PanelConfigCodec.decode(PanelConfigCodec.encode(restored)))
     }
 
     @Test fun controlsFollowCapabilitiesAndVacuumState() {

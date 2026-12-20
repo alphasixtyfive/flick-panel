@@ -112,7 +112,7 @@ internal fun LazyListScope.taskRows(
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("Completed · ${tasks.completed.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("Completed (${tasks.completed.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Icon(if (showCompleted) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null,
                         Modifier.size(compactTileIconSize))
                 }

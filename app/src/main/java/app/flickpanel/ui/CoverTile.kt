@@ -112,7 +112,7 @@ private fun GateToggleTile(
 internal fun Entity.coverStatus(): String {
     val position = coverPosition()?.takeIf { it in 1..99 }
     return when (state) {
-        "open" -> if (position == null) "Open" else "Partly open · $position%"
+        "open" -> if (position == null) "Open" else "$position% open"
         "closed" -> "Closed"
         "opening" -> "Opening…"
         "closing" -> "Closing…"

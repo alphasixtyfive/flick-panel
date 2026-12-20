@@ -59,7 +59,7 @@ internal fun WarningBadgeEditor(badge: HomeBadge, state: PanelUi, onInput: () ->
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(entity?.name ?: badge.entity, style = MaterialTheme.typography.titleLarge)
         if (entity?.available == true && entity.domain == "sensor") {
-            Text("Current state · ${entity.state}", style = MaterialTheme.typography.bodyMedium,
+            Text("Current state is ${entity.state}", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedTextField(label, {

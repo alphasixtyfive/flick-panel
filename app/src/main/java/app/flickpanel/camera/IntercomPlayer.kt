@@ -35,7 +35,6 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -52,9 +51,9 @@ internal suspend fun playIntercom(
     onMicrophoneError: () -> Unit,
 ): Nothing = coroutineScope {
     val videoSession = SystemClock.elapsedRealtime()
-    val lastFrameNanos = AtomicLong(0)
+    val frames = CameraFrameWatchdog(videoSession)
     val videoSink = VideoSink { frame ->
-        val previous = lastFrameNanos.getAndSet(frame.timestampNs)
+        val previous = frames.frame(frame.timestampNs, SystemClock.elapsedRealtime())
         if (previous > 0 && previous - frame.timestampNs >= 250_000_000) {
             Log.i("FlickPanelCamera", "webrtc_frame_back_ms=${(previous - frame.timestampNs) / 1_000_000} session=$videoSession")
         }
@@ -158,7 +157,12 @@ internal suspend fun playIntercom(
             val canTalk = outgoing?.currentDirection in sendDirections
             if (outgoing != null && canTalk) microphone = CameraMicrophone(connection, rtc, outgoing.sender)
             Log.i("FlickPanelCamera", "webrtc_video_started session=$videoSession")
+            frames.rendered(SystemClock.elapsedRealtime())
             onLive(hasAudio, canTalk)
+            launch {
+                frames.awaitStall(SystemClock::elapsedRealtime)
+                failure.complete(IntercomConnectionProblem("Camera video stopped advancing"))
+            }
             launch {
                 for (ignored in audioErrors) {
                     if (audio.value.talk) {
@@ -167,17 +171,18 @@ internal suspend fun playIntercom(
                     }
                 }
             }
+            audio.awaitTalkOff()
             audio.collect { state ->
                 connection.setAudioPlayout(state.listen && hasAudio)
                 val mic = microphone ?: return@collect
                 if (state.talk && !mic.active) {
                     val start = SystemClock.elapsedRealtime()
                     if (mic.start()) {
-                        val timestamp = lastFrameNanos.get()
+                        val timestamp = frames.lastTimestamp
                         Log.i("FlickPanelCamera", "microphone_attach_ms=${SystemClock.elapsedRealtime() - start} session=$videoSession")
                         launch {
                             delay(1_000)
-                            val advance = (lastFrameNanos.get() - timestamp) / 1_000_000
+                            val advance = (frames.lastTimestamp - timestamp) / 1_000_000
                             Log.i("FlickPanelCamera", "webrtc_talk_frame_advance_ms=$advance session=$videoSession")
                         }
                         onMicrophone(true)

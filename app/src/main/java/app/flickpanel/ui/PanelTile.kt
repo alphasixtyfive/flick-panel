@@ -1,6 +1,7 @@
 package app.flickpanel.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,18 +59,33 @@ internal fun PanelTile(
         CameraTile(tile, state, model, modifier)
         return
     }
+    if (tile.kind == TileKind.APP) {
+        AppTile(tile, modifier, model::openApp)
+        return
+    }
+    if (state.link != Link.ONLINE) {
+        val last = state.lastKnown[tile.entity]?.takeIf { state.lastUpdateMillis != null && state.link != Link.AUTH_REJECTED }
+        val reading = remember(tile.kind, last) { lastReading(tile.kind, last) }
+        val graph = state.graphs[tile.entity]
+        if (tile.kind == TileKind.TREND && reading != null && graph?.history != null) {
+            GraphTile(tile, label, last, state.link, graph, model::loadGraph, modifier, compactHistory)
+        } else OfflineTile(label, reading, modifier)
+        return
+    }
+    val pending = state.pending[tile.entity]
+    val frame = if (pending == null) modifier else modifier
+        .border(2.dp, MaterialTheme.colorScheme.primary, panelCardShape)
+        .semantics { liveRegion = LiveRegionMode.Polite }
     TileContent(
         tile = tile,
         label = label,
-        entity = state.entity(tile.entity),
-        live = state.entities[tile.entity],
+        entity = state.entities[tile.entity],
         status = (tile.statusEntity ?: tile.vacuumBattery)?.let(state.entities::get),
-        pending = state.pending[tile.entity],
-        link = state.link,
+        pending = pending,
         history = state.graphs[tile.entity],
         reduceMotion = state.config.reduceMotion,
         model = model,
-        modifier = modifier,
+        modifier = frame,
         compactHistory = compactHistory,
         expandedAgenda = expandedAgenda,
         compactControls = compactControls,
@@ -74,58 +94,59 @@ internal fun PanelTile(
 
 @Composable
 private fun TileContent(
-    tile: TileSpec, label: String, entity: Entity?, live: Entity?, status: Entity?, pending: String?,
-    link: Link, history: TrendState?, reduceMotion: Boolean, model: PanelViewModel,
+    tile: TileSpec, label: String, entity: Entity?, status: Entity?, pending: String?,
+    history: TrendState?, reduceMotion: Boolean, model: PanelViewModel,
     modifier: Modifier, compactHistory: Boolean, expandedAgenda: Boolean, compactControls: Boolean,
 ) {
-    val online = link == Link.ONLINE
-    val available = online && live?.available == true
+    val available = entity?.available == true
     val ready = available && pending == null
     val icon = tile.icon?.symbol
     when (tile.kind) {
-        TileKind.TOGGLE, TileKind.ACTION -> {
-            val on = live?.state == "on"
+        TileKind.ACTION -> ActionTile(tile, label, status, pending, available, modifier) {
+            entity?.let(model::action)
+        }
+        TileKind.TOGGLE -> {
+            val on = entity?.state == "on"
             val adjust = if (entity?.canDim == true) ({ model.openLight(tile.entity) }) else null
-            ToggleActionTile(tile, label, on, status, pending, available, reduceMotion, modifier, adjust, compactControls) {
-                live?.let { if (tile.kind == TileKind.ACTION) model.action(it) else model.toggle(it, !on) }
+            SwitchTile(tile, label, on, pending, available, reduceMotion, modifier, adjust) {
+                entity?.let { model.toggle(it, !on) }
             }
         }
-        TileKind.SLIDER -> BrightnessTile(label, entity, live, pending.takeIf { online }, ready, model, modifier, tile.accent, icon)
-        TileKind.FAN -> FanTile(label, entity, live, pending.takeIf { online }, ready, model, modifier, tile.accent, icon)
-        TileKind.CLIMATE -> ClimateTile(label, entity, live, pending, ready, modifier, tile.accent, icon) { increase ->
+        TileKind.SLIDER -> BrightnessTile(label, entity, entity, pending, ready, model, modifier, tile.accent, icon)
+        TileKind.FAN -> FanTile(label, entity, entity, pending, ready, model, modifier, tile.accent, icon)
+        TileKind.CLIMATE -> ClimateTile(label, entity, entity, pending, ready, modifier, tile.accent, icon) { increase ->
             model.stepTemperature(tile.entity, increase)
         }
-        TileKind.MEDIA -> MusicTile(label, live, pending, available, model, modifier, tile.accent, icon)
+        TileKind.MEDIA -> MusicTile(label, entity, pending, available, model, modifier, tile.accent, icon)
         TileKind.CHOICE -> ChoiceTile(label, entity, pending, ready, modifier, tile.accent, icon) { option ->
-            live?.let { model.selectOption(it, option) }
+            entity?.let { model.selectOption(it, option) }
         }
         TileKind.NUMBER -> NumberTile(label, entity, pending, ready, modifier, tile.accent, icon) { increase ->
-            live?.let { model.stepNumber(it, increase) }
+            entity?.let { model.stepNumber(it, increase) }
         }
-        TileKind.COVER -> CoverTile(label, entity, live, online, pending, modifier, tile.accent, compactControls, icon) { action ->
+        TileKind.COVER -> CoverTile(label, entity, entity, true, pending, modifier, tile.accent, compactControls, icon) { action ->
             model.controlCover(tile.entity, action)
         }
         TileKind.TASKS, TileKind.CALENDAR -> AgendaTile(tile, label, available, model, modifier, expandedAgenda)
         TileKind.PERSON -> {
-            val photo = rememberPanelImage(live?.personPicture?.takeIf { online },
+            val photo = rememberPanelImage(entity?.personPicture,
                 model::cachedPersonAvatar, model::loadPersonAvatar)
-            PersonTile(label, live, online, modifier, avatar = photo) { model.openContent(tile.entity) }
+            PersonTile(label, entity, true, modifier, avatar = photo) { model.openContent(tile.entity) }
         }
         TileKind.READER -> ReaderTile(label, readContent(entity, tile.readerAttribute), modifier, tile.accent, icon) {
             model.openContent(tile.entity)
         }
         TileKind.VACUUM -> VacuumTile(
-            label, live.takeIf { online }, status.takeIf { online },
+            label, entity, status,
             tile.accent, modifier, compact = compactControls, icon = icon,
         ) { model.openVacuum(tile.entity) }
-        TileKind.IMAGE -> ImageTile(tile.entity, label, entity?.state, online && entity?.available == true, model, modifier)
+        TileKind.IMAGE -> ImageTile(tile.entity, label, entity?.state, available, model, modifier)
         TileKind.WEATHER -> WeatherTile(label, entity, modifier)
         TileKind.TIMER -> TimerTile(label, entity, modifier, tile.accent, icon)
-        TileKind.VALUE -> ValueTile(label, entity, link, modifier, tile.accent, icon)
-        TileKind.PERCENTAGE -> PercentageTile(label, entity, link, modifier, tile.accent, icon)
-        TileKind.TREND -> GraphTile(tile, label, entity, link, history, model::loadGraph, modifier, compactHistory)
-        TileKind.APP -> AppTile(tile, modifier, model::openApp)
-        TileKind.CAMERA -> Unit
+        TileKind.VALUE -> ValueTile(label, entity, Link.ONLINE, modifier, tile.accent, icon)
+        TileKind.PERCENTAGE -> PercentageTile(label, entity, Link.ONLINE, modifier, tile.accent, icon)
+        TileKind.TREND -> GraphTile(tile, label, entity, Link.ONLINE, history, model::loadGraph, modifier, compactHistory)
+        TileKind.APP, TileKind.CAMERA -> Unit
     }
 }
 

@@ -15,8 +15,8 @@ import app.flickpanel.ha.PanelRemoteState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -29,6 +29,30 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PanelRequestTest {
+    @Test fun commandFeedbackIsImmediateAndDisconnectCannotReplayAPress() = runTest {
+        val button = Entity("input_button.boost", "idle")
+        val target = FakeTransport(button)
+        var sent = 0
+        target.send = { sent++; awaitCancellation() }
+        var pending = emptyMap<String, String>()
+        val queue = DeviceCommandQueue(this, { target }, { pending = it }, { error("Cancelled request produced a result") })
+        queue.send(button, "press")
+        assertEquals("Sending…", pending[button.id])
+        assertEquals(0, sent)
+        queue.send(button, "press")
+        runCurrent()
+        assertEquals(1, sent)
+        val online = target.connectionState.value
+        target.connectionState.value = online.withLink(Link.OFFLINE)
+        queue.cancel()
+        assertTrue(pending.isEmpty())
+        queue.send(button, "press")
+        target.connectionState.value = online
+        runCurrent()
+        assertTrue(pending.isEmpty())
+        assertEquals(1, sent)
+    }
+
     @Test fun stopSupersedesMovementAndKeepsItsOwnPendingState() = runTest {
         val cover = Entity("cover.test_shade", "closed")
         val target = FakeTransport(cover)
@@ -107,6 +131,38 @@ class PanelRequestTest {
         assertEquals("History is stale", views[id]?.message(online = false))
     }
 
+    @Test fun pausedPanelDropsRemoteActionsWithoutRestartingItsConnection() = runTest {
+        val transport = FakeTransport()
+        val received = mutableListOf<PanelCommand>()
+        val session = PanelHaSession<FakeTransport>(
+            backgroundScope, {}, {}, { received += it }, {}, {}, { throw it }, { _, _ -> },
+        )
+        val launch = PanelCommand.LaunchApp("org.example.player")
+        session.replace(transport, emptySet(), "test-webhook")
+        session.visible(true)
+        runCurrent()
+        transport.panelCommands.emit(launch)
+        runCurrent()
+        session.resumed(true)
+        transport.panelCommands.emit(PanelCommand.Wake)
+        runCurrent()
+        session.resumed(false)
+        transport.panelCommands.emit(launch)
+        transport.panelCommands.emit(PanelCommand.Sleep)
+        runCurrent()
+        assertEquals(listOf(PanelCommand.Wake), received)
+        assertEquals(transport, session.onlineClient)
+
+        session.resumed(true)
+        transport.panelCommands.emit(launch)
+        runCurrent()
+        assertEquals(listOf(PanelCommand.Wake, launch), received)
+        assertEquals(1, transport.starts)
+        assertEquals(0, transport.stops)
+        session.visible(false)
+        assertFalse(session.interactive)
+    }
+
     @Test fun catalogueIsReloadableAfterDisconnectAndOldSessionCannotPublish() = runTest {
         val first = FakeTransport()
         val second = FakeTransport()
@@ -144,7 +200,7 @@ class PanelRequestTest {
     private class FakeTransport(vararg entities: Entity) : HaPanelTransport {
         override val connectionState = MutableStateFlow(HaConnectionState(Link.ONLINE, entities.associateBy(Entity::id)))
         override val panelRemoteState = MutableStateFlow(PanelRemoteState.DISABLED)
-        override val panelCommands = emptyFlow<PanelCommand>()
+        override val panelCommands = MutableSharedFlow<PanelCommand>()
         var readCatalogue: suspend () -> Catalogue = { Catalogue() }
         var readHistory: suspend () -> GraphHistory = { error("Unexpected history request") }
         var send: suspend (String) -> Unit = {}

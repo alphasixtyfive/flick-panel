@@ -19,8 +19,8 @@ android {
         applicationId = "app.flickpanel"
         minSdk = 28
         targetSdk = 35
-        versionCode = 99
-        versionName = "0.1.98"
+        versionCode = 106
+        versionName = "0.1.105"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (panelAbi != null) ndk.abiFilters += panelAbi
     }

@@ -96,7 +96,7 @@ internal fun PanelActionFooter(gutter: Dp = 16.dp, content: @Composable RowScope
 @Composable
 internal fun ViewerIconButton(
     icon: ImageVector, label: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true,
+    modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false,
 ) {
     FilledIconButton(
         onClick = onClick,
@@ -104,8 +104,8 @@ internal fun ViewerIconButton(
         modifier = modifier,
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = viewerSurface,
-            contentColor = Color.White,
+            containerColor = if (selected) Color(0xffb1ddff) else viewerSurface,
+            contentColor = if (selected) Color(0xff052c4b) else Color.White,
             disabledContainerColor = Color(0xb91b1e21),
             disabledContentColor = Color(0xffa1adb9),
         ),

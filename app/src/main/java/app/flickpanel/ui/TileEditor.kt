@@ -80,6 +80,7 @@ import app.flickpanel.config.validIntercomStream
 import app.flickpanel.ha.Entity
 import app.flickpanel.ha.Link
 import app.flickpanel.ha.readerAttributes
+import app.flickpanel.ha.supportsReader
 
 internal enum class SetupPicker(val title: String) {
     TILE("Add tile"), APP("Add app shortcut"), MESSAGE("Choose a home message"),
@@ -121,7 +122,7 @@ internal fun EntityPicker(
                 (entry.visible || entry.entity.available && entry.entity.domain in setOf("todo", "calendar"))
             SetupPicker.APP -> false
             SetupPicker.MESSAGE, SetupPicker.SCREENSAVER_MESSAGE ->
-                entry.visible && entry.entity.domain in setOf("sensor", "input_text")
+                entry.visible && entry.entity.supportsReader
             SetupPicker.BADGE -> entry.entity.id !in badges && validBadgeSource(entry.entity.id)
         } }.map { entry ->
             val entity = entry.entity

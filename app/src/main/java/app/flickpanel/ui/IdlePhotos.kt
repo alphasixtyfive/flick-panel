@@ -74,14 +74,18 @@ internal fun IdlePhotos(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(albumId, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var shownId: String? = null
             while (isActive) {
                 val photos = photoRequest { browse(albumId).photos }.orEmpty().shuffled()
-                if (photos.isEmpty()) {
+                // Recheck a single-photo album for new entries without downloading the same bitmap again.
+                if (photos.isEmpty() || (photos.size == 1 && photos.first() == shownId)) {
                     delay(albumRetryMillis)
                     continue
                 }
                 var hasPhoto = false
                 for (id in photos) {
+                    // Avoid showing the last photo twice at the start of a shuffled album.
+                    if (!hasPhoto && id == shownId) continue
                     val bitmap = photoRequest { load(id) }
                     if (bitmap == null) {
                         delay(2_000)
@@ -89,15 +93,15 @@ internal fun IdlePhotos(
                     }
                     photo = bitmap
                     hasPhoto = true
-                    if (photos.size == 1) return@repeatOnLifecycle
-                    delay(photoIntervalMillis)
+                    shownId = id
+                    delay(if (photos.size == 1) albumRetryMillis else photoIntervalMillis)
                 }
                 if (!hasPhoto) delay(albumRetryMillis)
             }
         }
     }
     Box(modifier) {
-        Crossfade(photo, Modifier.fillMaxSize(), animationSpec = tween(if (reduceMotion) 0 else 400),
+        Crossfade(photo, Modifier.fillMaxSize(), animationSpec = tween(if (reduceMotion) 0 else 650),
             label = "Idle photo") { bitmap ->
             if (bitmap != null) {
                 Image(
@@ -116,6 +120,7 @@ internal fun IdlePhotos(
 internal fun PhotoAlbumPicker(
     selectedId: String?,
     browse: suspend (String?) -> PhotoAlbum,
+    onInteraction: () -> Unit,
     onSelect: (PhotoFolder) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -138,7 +143,7 @@ internal fun PhotoAlbumPicker(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (current != null) {
-                        FilledTonalIconButton(onClick = { path = path.dropLast(1) }) {
+                        FilledTonalIconButton(onClick = { onInteraction(); path = path.dropLast(1) }) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Parent folder")
                         }
                     }
@@ -153,7 +158,7 @@ internal fun PhotoAlbumPicker(
                 when {
                     failed -> {
                         Text("Couldn't load this folder.")
-                        TextButton(onClick = { retry++ }) { Text("Try again") }
+                        TextButton(onClick = { onInteraction(); retry++ }) { Text("Try again") }
                     }
                     displayed == null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     else -> {
@@ -170,7 +175,7 @@ internal fun PhotoAlbumPicker(
                             ) {
                                 items(displayed.folders, key = PhotoFolder::id) { folder ->
                                     Surface(
-                                        onClick = { path = path + folder },
+                                        onClick = { onInteraction(); path = path + folder },
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = MaterialTheme.shapes.medium,
                                     ) {
